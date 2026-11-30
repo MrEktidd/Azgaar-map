@@ -35,14 +35,14 @@ class OutputModule {
     return shore.find(neighbor => market[neighbor] === market[cellId]) ?? shore[0] ?? cellId;
   }
 
-  ofCell(cellId: number): Record<number, number> {
-    return this.getCell(cellId, Goods.getBiomesProduction());
+  ofCell(cellId: number, developmentOverride?: number): Record<number, number> {
+    return this.getCell(cellId, Goods.getBiomesProduction(), developmentOverride);
   }
 
-  private getCell(cellId: number, biomes: ReturnType<typeof Goods.getBiomesProduction>): Record<number, number> {
+  private getCell(cellId: number, biomes: ReturnType<typeof Goods.getBiomesProduction>, developmentOverride?: number): Record<number, number> {
     const produced: Record<number, number> = {};
 
-    const modifier = (good: Good) => this.getModifiers(good, cellId);
+    const modifier = (good: Good) => this.getModifiers(good, cellId, developmentOverride);
     const add = (goodId: number, amount: number) => {
       produced[goodId] = rn((produced[goodId] || 0) + amount * RURAL_OUTPUT_FACTOR, 2);
     };
@@ -55,17 +55,17 @@ class OutputModule {
       }
 
       const deposit = Goods.get(pack.cells.good[cellId]);
-      if (deposit) produced[deposit.i] = rn((produced[deposit.i] || 0) + this.getDeposit(deposit, cellId), 2);
+      if (deposit) produced[deposit.i] = rn((produced[deposit.i] || 0) + this.getDeposit(deposit, cellId, developmentOverride), 2);
     }
 
     return produced;
   }
 
   /** Units a day, capped by people; more on bigger maps, as their deposits are as few */
-  getDeposit(good: Good, cellId: number): number {
+  getDeposit(good: Good, cellId: number, developmentOverride?: number): number {
     const pop = Math.min(this.getCellPopulation(cellId), DEPOSIT_MAX_POPULATION);
     const mapScale = pack.cells.i.length / DEPOSIT_MAP_CELLS;
-    return pop * DEPOSIT_RICHNESS * (good.depositYield ?? 1) * mapScale * this.getModifiers(good, cellId);
+    return pop * DEPOSIT_RICHNESS * (good.depositYield ?? 1) * mapScale * this.getModifiers(good, cellId, developmentOverride);
   }
 
   /** A land cell's people, or a water cell's from the land around it */
@@ -76,8 +76,8 @@ class OutputModule {
   }
 
   /** Multipliers and development on the good at the cell; 0 beyond its technology */
-  getModifiers(good: Good, cellId: number): number {
-    const development = Development.ofCell(cellId);
+  getModifiers(good: Good, cellId: number, developmentOverride?: number): number {
+    const development = developmentOverride ?? Development.ofCell(cellId);
     if (good.development && development < good.development) return 0; // beyond the cell's technology
     const productivity = Math.max(1, development / PRODUCTIVITY_START);
     const mult = good.multipliers;

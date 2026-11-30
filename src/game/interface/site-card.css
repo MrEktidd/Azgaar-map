@@ -16,3 +16,12 @@ body.empires-site-active #tooltip{visibility:hidden!important}
 .em-site-notes{padding:5px 8px;background:var(--bg-lighter);border-top:1px solid var(--dark-solid);font-size:.85em}.em-site-notes>div{display:flex;gap:4px;margin:2px 0}
 @media(max-width:600px){.em-site-card{width:min(315px,calc(100vw - 12px));font-size:10px}.em-site-grid{gap:2px 6px}.em-site-row{gap:4px;padding:1px 0}.em-site-head{padding:5px 7px}.em-site-verdict{padding:4px 6px}.em-site-notes{padding:3px 6px}}
 @media(max-height:530px){.em-site-card{font-size:9px}.em-site-grid{padding:1px 6px;gap:0 5px}.em-site-card section{padding:1px 0}.em-site-heading{margin:1px 0 2px;padding-bottom:1px}.em-site-row{padding:0}.em-site-goods{max-height:4em}.em-site-notes{padding:2px 5px}}
+
+/* Development-specific contents share the existing tooltip shell. */
+.em-site-card[data-tool="develop"]{width:clamp(290px,32vw,395px)}
+.em-dev-upgrade,.em-dev-section{padding:5px 9px!important}
+.em-dev-compare{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;text-align:center;background:var(--bg-lighter);padding:6px}
+.em-dev-compare>div{display:flex;flex-direction:column;gap:2px}.em-dev-compare strong{font-size:1.65em;line-height:1}.em-dev-compare small,.em-dev-compare span{font-size:.9em}.em-dev-arrow{font-weight:bold;font-size:1.4em!important}
+.em-dev-progress{position:relative;height:6px;background:var(--bg-disabled);margin:6px 0 3px}.em-dev-progress>div{position:absolute;inset:0 auto 0 0}.em-dev-progress-gain{background:#63a972}.em-dev-progress-now{background:var(--dark-solid)}
+.em-dev-output{padding:1px 0}.em-dev-unlocks{display:flex;flex-wrap:wrap;gap:3px 8px}.em-dev-unlocks>span{display:inline-flex;align-items:center;gap:3px;font-size:.9em}.em-dev-unlocks svg{width:1.3em;height:1.3em}
+@media(max-height:630px){.em-site-card[data-tool="develop"]{font-size:10px}.em-dev-upgrade,.em-dev-section{padding:2px 7px!important}.em-dev-compare{padding:3px}.em-dev-compare strong{font-size:1.4em}}

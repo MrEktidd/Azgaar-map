@@ -41,7 +41,7 @@ jobs:
       - name: Build
         run: npm run build
       - name: Verify campaign rules
-        run: npx vitest run src/game/rules.test.ts src/game/director.test.ts src/game/interface/site-position.test.ts
+        run: npx vitest run src/game/rules.test.ts src/game/director.test.ts src/game/interface/site-position.test.ts src/game/development-rules.test.ts
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Verify onboarding and native edits

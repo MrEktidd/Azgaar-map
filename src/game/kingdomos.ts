@@ -17,19 +17,20 @@ import { Events } from "@/model/story/events";
 import { Layers } from "@/renderers/layers";
 import { Load } from "@/services/io/load";
 import { Save } from "@/services/io/save";
-import { advanceClock, frontier, pathBetween, nation, newCampaign, type Campaign, type HistoricalTask, type TaskKind } from "./rules";
+import { advanceClock, pathBetween, nation, newCampaign, type Campaign, type HistoricalTask, type TaskKind } from "./rules";
 import { canConclude, createOpportunity, director, pendingTask, progressTask, reconcileProgress, selectFeatured } from "./director";
 import { applyLosses, capitalOf, canFound, cedeTo, claimPreview, foundNative, isLand, isMarket, landOwner, livingStates, recruitNative, recruitmentOptions, rerunEconomy, secedeNative, simulateYear, surveyWorld, towns, settlementSite, snapshot, measuredProgress, roadAt, investRoad } from "./world-simulation";
 import { createWorkspace, mountWorkspace, gameRequested, GAME_NAME, syncHeader } from "./interface/workspace";
+import { nextDevelopment } from "./development-rules";
 import { showSiteCard, hideSiteCard, siteCardVisible } from "./interface/site-card";
 import "./interface/theme.css";
 
 type SaveFile = { format: "kingdomos-campaign"; world: string; campaign: Campaign };
 type Tool = "inspect" | "found" | "paint" | "settle" | "market" | "develop" | "recruit" | "secede" | "cede" | "road" | "trail";
 const tools: Record<TaskKind,Tool> = {expand:"paint",settle:"settle",market:"market",develop:"develop",recruit:"recruit",secede:"secede",cede:"cede",found:"found",road:"road",trail:"trail"};
-const labels: Record<Tool,string>={inspect:"Inspect / pan",found:"Found nation",paint:"Paint territory",settle:"Place settlement",market:"Establish market",develop:"Develop region",recruit:"Raise troops",secede:"Lead a rebellion",cede:"Surrender territory",road:"Upgrade road",trail:"Draw trail"};
+const labels: Record<Tool,string>={inspect:"Inspect / pan",found:"Found nation",paint:"Paint territory",settle:"Place settlement",market:"Establish market",develop:"Develop cell",recruit:"Raise troops",secede:"Lead a rebellion",cede:"Surrender territory",road:"Upgrade road",trail:"Draw trail"};
 const glyph:Record<Tool,string>={inspect:"⌖",found:"⚑",paint:"▧",settle:"⌂",market:"▤",develop:"↗",recruit:"⚔",secede:"⚐",cede:"↙",road:"⇄",trail:"⤳"};
-const instructions:Record<Tool,string>={inspect:"Click land to inspect it; drag to pan and scroll to zoom.",found:"Choose unclaimed land anywhere on the map, including a distant homeland.",paint:"Hover along your frontier, then click to claim the green cells.",settle:"Hover empty land within the kingdom to compare sites, then click to found a settlement.",market:"Click an owned settlement without a market.",develop:"Click a populated cell to improve its development.",recruit:"Choose troop type and quantity, then click an owned settlement.",secede:"Click a non-capital settlement to establish a breakaway nation.",cede:"Click land bordering an enemy to transfer it to that enemy.",road:"Click a trail inside the kingdom to invest 40 gold in a developed road.",trail:"Click a starting settlement, then waypoints across owned land, and finish at another settlement."};
+const instructions:Record<Tool,string>={inspect:"Click land to inspect it; drag to pan and scroll to zoom.",found:"Choose unclaimed land anywhere on the map, including a distant homeland.",paint:"Hover along your frontier, then click to claim the green cells.",settle:"Hover empty land within the kingdom to compare sites, then click to found a settlement.",market:"Click an owned settlement without a market.",develop:"Hover an owned populated cell to preview its next development level and economic effects. Click to improve that cell only.",recruit:"Choose troop type and quantity, then click an owned settlement.",secede:"Click a non-capital settlement to establish a breakaway nation.",cede:"Click land bordering an enemy to transfer it to that enemy.",road:"Click a trail inside the kingdom to invest 40 gold in a developed road.",trail:"Click a starting settlement, then waypoints across owned land, and finish at another settlement."};
 let campaign:Campaign|null=null,pending:SaveFile|null=null,pendingTimer:ReturnType<typeof setTimeout>|undefined;
 let panel:HTMLElement,selectedCell=-1,hoverCell=-1,brush=3,tool:Tool="inspect",status="",busy=false,mapReady=false,collapsed=false,showIntel=false;
 let nationName="",capitalName="",burgName="",unit="",count=10,regiment=-1;
@@ -223,8 +224,10 @@ function executeMap(i:number):void{
     }else if(tool==="market"){
       if(!Markets.addMarket(b))throw Error("Market could not be created");Markets.expand();record(state.name+" opened a market at "+pack.burgs[b].name,[state.i]);status="Market established.";
     }else if(tool==="develop"){
-      const region=frontier(i,3,j=>pack.cells.c[j],j=>landOwner(j)===state.i&&Development.isPeopled(j));
-      for(const j of region)Development.setCells(Math.min(100,Development.ofCell(j)+2),[j]);record(state.name+" invested in development",[state.i]);status="Regional development improved.";
+      const before=Development.ofCell(i),after=nextDevelopment(before);
+      Development.setCells(after,[i]);
+      const name=pack.burgs[b]?.name||"cell "+i;
+      record(state.name+" developed "+name+" from "+before+" to "+after,[state.i]);status=name+" development: "+before+" → "+after+". Economy updates next turn or on manual refresh.";
     }else if(tool==="recruit"){
       recruitNative(state,unit,count,b,regiment<0?undefined:regiment);Layers.show("military");record(state.name+" recruited "+count+" "+unit,[state.i]);status="Troops raised.";
     }else if(tool==="secede"){
@@ -249,7 +252,7 @@ function syncNativeChrome():void{
 function saveCampaign(): void {
   reconcile();
   document.getElementById("ko-preview")?.remove();
-  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"))hideSiteCard(); document.getElementById("ko-selection")?.remove();
+  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"||tool==="develop"))hideSiteCard(); document.getElementById("ko-selection")?.remove();
   const data: SaveFile = { format: "kingdomos-campaign", world: Save.prepareMapData(), campaign: requireGame() };
   drawPreview(); drawSelection();
   const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
@@ -417,6 +420,7 @@ function render():void{
 }
 function drawPreview():void{
   document.getElementById("ko-preview")?.remove();
+  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"||tool==="develop"))hideSiteCard();
   if(collapsed||!campaign||tool==="inspect"||(hoverCell<0&&!trailCells.length))return;
   const view=document.getElementById("viewbox");if(!view)return;
   const group=document.createElementNS("http://www.w3.org/2000/svg","g");group.id="ko-preview";group.setAttribute("pointer-events","none");
@@ -453,7 +457,7 @@ function mount():void{
     document.addEventListener("pointermove",e=>{
       if(!campaign||collapsed||busy||options.app.mode||tool==="inspect"||e.buttons){hideSiteCard();return;}
       const id=mapCell(e)??-1;if(id!==hoverCell){hoverCell=id;drawPreview();}
-      if(id<0||!(tool==="found"||tool==="settle")){hideSiteCard();return;}
+      if(id<0||!(tool==="found"||tool==="settle"||tool==="develop")){hideSiteCard();return;}
       try{const s=current();showSiteCard(id,{tool,state:s?.i??0,valid:previewCells(id).length>0,minimumLand:s?Math.max(10,towns(s.i).length*8):10,setup:!!inSetup()},e.clientX,e.clientY);}catch(error){hideSiteCard();console.warn("Site card failed",error);}
     },true);
     document.addEventListener("pointerdown",()=>hideSiteCard(),true);
@@ -473,7 +477,7 @@ function mount():void{
     document.addEventListener("keyup",e=>{if(campaign&&e.shiftKey&&tool!=="inspect"){tool="inspect";trailCells=[];hoverCell=-1;drawPreview();}},true);
     document.addEventListener("keydown",e=>{if(e.key==="Escape"&&campaign&&!collapsed&&tool!=="inspect"&&!options.app.mode){chooseTool("inspect");render();}});
     window.addEventListener("kingdomos:map-tooltip",e=>{
-      if(campaign&&!collapsed&&!options.app.mode&&(tool==="found"||tool==="settle")&&siteCardVisible())e.preventDefault();
+      if(campaign&&!collapsed&&!options.app.mode&&(tool==="found"||tool==="settle"||tool==="develop")&&siteCardVisible())e.preventDefault();
     });
   }render();
 }

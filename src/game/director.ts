@@ -47,7 +47,7 @@ export function createOpportunity(c:Campaign,f:Facts):Opportunity {
   add("settle","A growing people","Food production supports a new settlement. Choose its site.",0,1,4,["expand","trail","market"]);
   add("market","A commercial awakening","Construction goods and trade support a new market center.",0,1,4,["trail","settle","develop"]);
   add("recruit","The call to arms","Available manpower and supplies allow a new regiment or reinforcements.",0,1,4,["develop","market"]);
-  add("develop","An age of invention","Improve the development of a populated region.",0,1,3,["market","settle"]);
+  add("develop","An age of invention","Improve one populated cell. Compare technological thresholds and local production before choosing.",0,1,3,["market","settle"]);
   add("secede","The seeds of rebellion","A settlement breaks with the ruling power. Choose which burg leads the revolt.",1,1,1+(1-f.stability)*5,[]);
   add("cede","A frontier defeat","Enemy forces demand concessions. Choose a border cell to surrender.",1,Math.min(3,f.cede),2,["develop"]);
   add("found","A people on the move","An expedition seeks a new homeland. Found an independent kingdom on neutral land, near or far from its origin.",0,1,2,["settle","develop"]);

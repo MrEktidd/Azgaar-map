@@ -1,7 +1,9 @@
 // Cursor-following, non-interactive site card. Native theme tokens and icons only.
+import { Development } from "@/model/society/development-generator";
 import { Goods } from "@/model/economy/goods-generator";
 import { Icons } from "@/model/icons";
 import { readSite, type PlacementContext, type SiteGood } from "./site-data";
+import { readDevelopment } from "./development-data";
 import { positionCard } from "./site-position";
 import "./site-card.css";
 
@@ -22,7 +24,9 @@ function goodIcon(good:SiteGood["good"]):SVGSVGElement{
 function goodsItem(g:SiteGood){const item=el("div","","em-site-good");item.append(goodIcon(g.good),el("span",g.good.name),el("strong",String(g.quantity)+(g.good.unit?" "+g.good.unit:"")));return item;}
 function mount(){if(card)return card;card=el("aside","","em-site-card");card.id="empires-site-card";card.setAttribute("role","tooltip");card.setAttribute("aria-label","Settlement site information");card.hidden=true;document.body.append(card);return card;}
 function rebuild(i:number,context:PlacementContext){
-  const p=mount(),s=readSite(i,context);
+  const p=mount();p.dataset.tool=context.tool;p.setAttribute("aria-label",context.tool==="develop"?"Cell development information":"Settlement site information");
+  if(context.tool==="develop"){rebuildDevelopment(p,i,context);return;}
+  const s=readSite(i,context);
   p.replaceChildren();p.dataset.cell=String(i);p.dataset.valid=String(s.valid);
   const head=el("header","","em-site-head");
   const label=el("div");label.append(el("small",context.tool==="found"?(context.setup?"CAPITAL LOCATION":"EXPEDITION SITE"):"SETTLEMENT SITE"),el("h2",s.settlement||s.biome+" · Cell "+i));
@@ -49,6 +53,49 @@ function rebuild(i:number,context:PlacementContext){
   if(s.cautions.length){const line=el("div");line.append(icon("info-circled"),el("span",s.cautions.join(" · ")));notes.append(line);}
   if(notes.childElementCount)p.append(notes);
 }
+function DevelopmentEraStart(level:number):number{return Development.eras.reduce((start,e)=>e.level<=level?Math.max(start,e.level):start,0);}
+function goodNames(goods:SiteGood["good"][],limit=5):HTMLElement{
+  const list=el("div","","em-dev-unlocks");
+  for(const good of goods.slice(0,limit)){const item=el("span");item.append(goodIcon(good),document.createTextNode(good.name));list.append(item);}
+  if(goods.length>limit)list.append(el("small","+"+(goods.length-limit)+" more"));return list;
+}
+function rebuildDevelopment(p:HTMLElement,i:number,context:PlacementContext){
+  const s=readDevelopment(i,context);
+  p.replaceChildren();p.dataset.cell=String(i);p.dataset.valid=String(s.valid);
+  p.dataset.currentLevel=String(s.level);p.dataset.nextLevel=String(s.next);
+  const head=el("header","","em-site-head"),label=el("div");
+  label.append(el("small","CELL DEVELOPMENT"),el("h2",s.settlement||s.biome+" · Cell "+i));
+  const score=el("div","","em-site-score");score.append(el("small","Development"),el("strong",s.land?String(s.level):"—"));head.append(label,score);p.append(head);
+  const verdict=el("div","","em-site-verdict");verdict.append(icon(s.valid?"ok-circled":"cancel-circled"),el("strong",s.valid?"Eligible for development":"Cannot develop"),el("span",s.reason));p.append(verdict);
+  if(!s.land)return;
+  const upgrade=el("section","","em-dev-upgrade");title(upgrade,"Development upgrade","chart-line");
+  const compare=el("div","","em-dev-compare");
+  const before=el("div"),after=el("div");before.append(el("small","Current"),el("strong",String(s.level)),el("span",s.era));
+  after.append(el("small",s.valid?"After action":"Current"),el("strong",String(s.next)),el("span",s.futureEra));
+  compare.append(before,el("span","→","em-dev-arrow"),after);upgrade.append(compare);
+  if(s.milestone){const start=DevelopmentEraStart(s.level),span=Math.max(1,s.milestone.level-start);
+    const progress=el("div","","em-dev-progress"),now=el("div","","em-dev-progress-now"),gain=el("div","","em-dev-progress-gain");
+    now.style.width=Math.max(0,Math.min(100,(s.level-start)/span*100))+"%";gain.style.width=Math.max(0,Math.min(100,(s.next-start)/span*100))+"%";progress.append(gain,now);upgrade.append(progress);
+    upgrade.append(el("small",s.milestone.name+" · level "+s.milestone.level+(s.next>=s.milestone.level?" · reached by this action":" · "+(s.milestone.level-s.next)+" points remaining after action")));
+  }else upgrade.append(el("small","Final technological era"));
+  p.append(upgrade);
+  const econ=el("section","","em-dev-section");title(econ,"Economic impact","hammer");
+  row(econ,"Productivity multiplier",s.productivityBefore.toFixed(2)+"× → "+s.productivityAfter.toFixed(2)+"×");
+  if(s.deposit){const dep=el("div","","em-site-deposit"),name=el("strong");name.append(goodIcon(s.deposit),document.createTextNode(s.deposit.name));dep.append(el("span","Local deposit"),name);econ.append(dep);
+    if(s.depositLevel>s.level)econ.append(el("small",s.depositLevel<=s.next?"Deposit technology unlocks with this action.":"Deposit technology requires level "+s.depositLevel+"."));
+  }
+  if(s.changes.length){econ.append(el("small","Projected rural output per day","em-site-sub"));for(const g of s.changes.slice(0,5)){
+    const line=el("div","","em-site-good em-dev-output");line.append(goodIcon(g.good),el("span",g.good.name),el("strong",g.before+" → "+g.after));econ.append(line);
+  }if(s.changes.length>5)econ.append(el("small","+"+(s.changes.length-5)+" more output gains"));}
+  else econ.append(el("small","No immediate increase in recorded rural output."));
+  if(s.industries.length){econ.append(el("small","New settlement industries (technology eligible)","em-site-sub"),goodNames(s.industries));}
+  if(s.futureGoods.length){econ.append(el("small","Next local goods threshold · level "+s.upcoming,"em-site-sub"),goodNames(s.futureGoods));}
+  p.append(econ);
+  const contextBox=el("section","","em-dev-section");title(contextBox,"Local conditions","users");row(contextBox,"Rural people",s.rural.toLocaleString());if(s.urban)row(contextBox,"Urban people",s.urban.toLocaleString());
+  row(contextBox,"State",s.state);row(contextBox,"Biome",s.biome);p.append(contextBox);
+  const note=el("div","Forecast assumes unchanged population and local modifiers. Industries require inputs, workers and market access; economy refreshes separately.","em-site-notes");p.append(note);
+}
+
 export function showSiteCard(i:number,context:PlacementContext,x:number,y:number):void{
   const p=mount(),key=[i,context.tool,context.state,context.valid,context.minimumLand,context.setup].join(":");
   if(key!==lastKey){rebuild(i,context);lastKey=key;}

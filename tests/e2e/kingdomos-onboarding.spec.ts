@@ -105,6 +105,42 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await expect(page.getByRole("button",{name:"Annual report"})).toBeEnabled();
   await expect.poll(()=>page.evaluate(id=>!!pack.burgs[id]&&!pack.burgs[id].removed,extra)).toBe(true);
   await expect(page.locator(".ko-guide")).toHaveCount(0);
+  // Load a deterministic historical task using the normal campaign save/load UI.
+  await page.getByRole("button",{name:"Campaign",exact:true}).click();
+  const downloadPromise=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Save campaign",exact:true}).click();
+  const download=await downloadPromise;
+  const fs=await import("node:fs/promises");
+  const saved=JSON.parse(await fs.readFile((await download.path())!,"utf8"));
+  saved.campaign.director.opportunity={state,title:"Development test",description:"Develop one cell",tasks:[{kind:"develop",min:0,max:1,done:0}]};
+  delete saved.campaign.director.baseline;
+  saved.campaign.active=state;
+  const chooserPromise=page.waitForEvent("filechooser");
+  await page.getByRole("button",{name:"Load campaign",exact:true}).click();
+  const chooser=await chooserPromise;
+  await chooser.setFiles({name:"development.kingdom.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(saved))});
+  await expect(page.getByRole("heading",{name:"Development test"})).toBeVisible({timeout:60000});
+  await page.getByRole("button",{name:"Focus featured kingdom"}).click();
+  await page.getByRole("button",{name:/Develop cell/}).click();
+  const target=await page.evaluate(id=>{
+    const matrix=document.querySelector<SVGGElement>("#viewbox")!.getScreenCTM()!;
+    for(const i of pack.cells.i){
+      if(pack.cells.state[i]!==id||pack.cells.h[i]<20||(!pack.cells.pop[i]&&!pack.cells.burg[i])||pack.cells.development[i]>=100)continue;
+      const [x,y]=pack.cells.p[i],p=new DOMPoint(x,y).matrixTransform(matrix);
+      if(document.getElementById("map")?.contains(document.elementFromPoint(p.x,p.y)))return {i,x:p.x,y:p.y,level:pack.cells.development[i],all:Array.from(pack.cells.development)};
+    }throw Error("No eligible visible development cell");
+  },state);
+  await page.mouse.move(target.x,target.y);
+  await expect(siteCard).toBeVisible();
+  await expect(siteCard).toContainText("Development upgrade");
+  await expect(siteCard).toContainText("Economic impact");
+  await expect(siteCard).toHaveAttribute("data-current-level",String(target.level));
+  await expect(siteCard).toHaveAttribute("data-next-level",String(Math.min(100,target.level+2)));
+  expect(await page.evaluate(()=>Array.from(pack.cells.development))).toEqual(target.all);
+  await page.mouse.click(target.x,target.y);
+  await expect(siteCard).toBeHidden();
+  const expected=target.all.slice();expected[target.i]=Math.min(100,target.level+2);
+  await expect.poll(()=>page.evaluate(()=>Array.from(pack.cells.development))).toEqual(expected);
   await page.setViewportSize({width:390,height:844});
   await expect.poll(()=>page.evaluate(()=>{const h=document.querySelector(".ko-top")!.getBoundingClientRect(),map=document.getElementById("map")!.getBoundingClientRect(),side=document.querySelector(".ko-side")!.getBoundingClientRect(),native=document.getElementById("optionsContainer")!.getBoundingClientRect();return h.bottom<=map.top+1&&h.bottom<=side.top+1&&h.bottom<=native.top+1&&map.bottom<=innerHeight+1;})).toBe(true);
 });
