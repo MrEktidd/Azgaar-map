@@ -90,6 +90,8 @@
         text-align: right;
         font-size: 2em;
       }
+      #empiresVersionText { font-size: 1.45em; text-align: right; margin: .3em 0; }
+      #empiresVersionText[hidden] { display: none; }
       #loading-text {
         font-size: 2em;
         margin: 0.2em;
@@ -324,6 +326,13 @@
         <div id="titleName">Azgaar's</div>
         <div id="title">Fantasy Map Generator</div>
         <div id="versionText">‎ ‎</div>
+        <div id="empiresVersionText" hidden>Azgaar Empires %EMPIRES_RELEASE%</div>
+        <script>
+          (() => {
+            const params = new URLSearchParams(location.search);
+            if (params.get("empires") === "1" || params.get("kingdomos") === "1") document.getElementById("empiresVersionText").hidden = false;
+          })();
+        </script>
         <p id="loading-text">LOADING<span>.</span><span>.</span><span>.</span></p>
       </div>
     </div>

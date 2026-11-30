@@ -20,7 +20,7 @@ import { Save } from "@/services/io/save";
 import { advanceClock, pathBetween, nation, newCampaign, type Campaign, type HistoricalTask, type TaskKind } from "./rules";
 import { canConclude, createOpportunity, director, pendingTask, progressTask, reconcileProgress, selectFeatured, rulerOpportunity } from "./director";
 import { applyLosses, capitalOf, canFound, cedeTo, claimPreview, foundNative, isLand, isMarket, landOwner, livingStates, recruitNative, recruitmentOptions, rerunEconomy, secedeNative, simulateYear, surveyWorld, towns, settlementSite, snapshot, measuredProgress, roadAt, investRoad, knownRegion, spawnLocalRival, troopCount, localIncident, resolveIncident, skirmish } from "./world-simulation";
-import { createWorkspace, mountWorkspace, gameRequested, GAME_NAME, syncHeader } from "./interface/workspace";
+import { createWorkspace, mountWorkspace, gameRequested, GAME_NAME, gameRelease, syncHeader } from "./interface/workspace";
 import { nextDevelopment } from "./development-rules";
 import { showSiteCard, hideSiteCard, siteCardVisible } from "./interface/site-card";
 import "./interface/theme.css";
@@ -349,7 +349,7 @@ function renderIntel(p:HTMLElement,s:State):void{
 function render():void{
   if(!panel)return;hideSiteCard();syncNativeChrome();reconcile();panel.replaceChildren();
   const workspace=createWorkspace(panel);
-  const header=elem("header","","ko-top");header.append(elem("strong",GAME_NAME));
+  const header=elem("header","","ko-top");header.append(elem("strong",GAME_NAME),elem("small",gameRelease()));
   if(campaign){
     const c=campaign, featured=pack.states[director(c).opportunity?.state??c.active];
     const values:Record<Stat,string>={year:"Year "+c.year,turn:"Turn "+c.turn,kingdom:featured?.name??"No nation",nations:livingStates().length+" nations",burgs:pack.burgs.filter(b=>b?.i&&!b.removed).length+" settlements",population:nfmt(worldPeople())+" people",treasury:nfmt(c.nations[featured?.i??0]?.gold??0)+" G"};

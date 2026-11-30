@@ -94,10 +94,22 @@ const preloadApp = (): Plugin => {
   };
 };
 
+// Empires has its own release number. CI adds the source revision automatically,
+// and stamps the HTML itself so the release is visible before JavaScript loads.
+const empiresRelease: Plugin = {
+  name: "empires-release",
+  transformIndexHtml(html) {
+    const { version } = JSON.parse(readFileSync("src/game/version.json", "utf8")) as { version: string };
+    const revision = process.env.GITHUB_SHA?.slice(0, 7);
+    const label = "v" + version + (revision ? " · " + revision : " · local");
+    return html.replace("%EMPIRES_RELEASE%", label);
+  }
+};
+
 export default ({ mode }: { mode: string }) => ({
   root: "./src",
   base: mode === "electron" ? "./" : process.env.KINGDOMOS_PAGES ? "/Azgaar-map/" : process.env.NETLIFY ? "/" : "/Fantasy-Map-Generator/",
-  plugins: [slimEnglish, preloadApp(), latestUpdate, ...(mode === "electron" ? [stripWebOnlyTags] : [])],
+  plugins: [empiresRelease, slimEnglish, preloadApp(), latestUpdate, ...(mode === "electron" ? [stripWebOnlyTags] : [])],
   build: {
     outDir: mode === "electron" ? "../dist-electron/renderer" : "../dist",
     assetsDir: "./",

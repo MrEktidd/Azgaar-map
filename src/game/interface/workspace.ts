@@ -3,6 +3,9 @@ import { Dialog } from "@/ui/dialog/dialog";
 import { fitMapToScreen } from "@/ui/map/canvas";
 import { showDataTip } from "@/ui/tooltips";
 export const GAME_NAME = "Azgaar Empires";
+export function gameRelease():string {
+  return document.getElementById("empiresVersionText")?.textContent?.replace(GAME_NAME + " ", "").trim() ?? "development";
+}
 export function gameRequested():boolean {
   const params=new URLSearchParams(location.search);
   return params.get("empires")==="1"||params.get("kingdomos")==="1";

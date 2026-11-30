@@ -51,3 +51,6 @@ New and legacy campaigns use persistent ruler control rather than rotation; lega
 
 ## Native dialog workspace
 The native dialog manager accepts a generic optional top viewport reservation, set by the Empires header. New and remembered dialog positions, drag bounds, north-edge resizing and fullscreen respect the reserved top. Open dialogs are clamped on header/viewport resizing, oversized content scrolls, and native dialog stacking is above the game panels. Standalone map generator retains its ordinary full viewport. Browser regression checks the titlebar close control is reachable on an oversized native window.
+
+## Empires release identification
+Empires starts independent alpha versioning at 0.4.1 (the persistent ruler campaign and dialog fixes). `src/game/version.json` is the release number; Vite stamps it plus the short GitHub commit SHA directly into the loading HTML and the in-game header reads the same label. The upstream FMG version remains unchanged. Every CI source revision has a distinct build label even if the semantic version is unchanged. Local builds are marked local. Both Empires URLs show the version while standalone FMG hides it. The dialog regression test dispatches pointer events from its grip, matching the native drag handler and fixing the Document/Element TypeScript error.

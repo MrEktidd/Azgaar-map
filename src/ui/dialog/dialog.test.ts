@@ -376,7 +376,7 @@ describe("Dialog messages", () => {
     Dialog.open("second", {position:{my:"left top",at:"left top",of:window}});
     expect(windowOf("second").style.top).toBe("48px");
     const grip=windowOf("second").querySelector(".dialog-titlebar")!;
-    pointer(grip,"pointerdown",100,60);pointer(document,"pointermove",100,0);pointer(document,"pointerup",100,0);
+    pointer(grip,"pointerdown",100,60);pointer(grip,"pointermove",100,0);pointer(grip,"pointerup",100,0);
     expect(parseFloat(windowOf("second").style.top)).toBeGreaterThanOrEqual(48);
     Dialog.update("test",{fullscreen:true});expect(windowOf("test").style.top).toBe("48px");
     Dialog.setViewportTop(64);expect(windowOf("test").style.top).toBe("64px");
