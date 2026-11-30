@@ -1,0 +1,18 @@
+/* Native Azgaar theme, independent game layout. Never captures a map click. */
+.em-site-card{position:fixed;z-index:115;pointer-events:none;box-sizing:border-box;width:clamp(260px,30vw,370px);max-width:calc(100vw - 12px);overflow:hidden;background:var(--light-solid);border:1px solid var(--dark-solid);box-shadow:2px 3px 8px #0004;font-family:var(--monospace);font-size:clamp(10px,1em,14px);line-height:1.28;color:inherit;padding:0}
+.em-site-card[hidden]{display:none!important}
+body.empires-site-active #tooltip{visibility:hidden!important}
+.em-site-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 9px;background:var(--header);color:#fff}
+.em-site-head small{font-size:.8em;letter-spacing:.045em}.em-site-head h2{font-size:1.15em;margin:3px 0 0;font-weight:bold}
+.em-site-score{min-width:68px;text-align:right;display:flex;flex-direction:column;align-items:flex-end}.em-site-score strong{font-size:1.9em;line-height:1}
+.em-site-verdict{display:grid;grid-template-columns:auto 1fr;gap:2px 5px;align-items:center;padding:6px 8px;background:var(--bg-lighter);border-left:4px solid #27854b}
+.em-site-card[data-valid="false"] .em-site-verdict{border-left-color:#ba3e34}.em-site-verdict>span:last-child{grid-column:2;font-size:.9em}.em-site-verdict>span:first-child{font-size:1.2em;color:#27854b}.em-site-card[data-valid="false"] .em-site-verdict>span:first-child{color:#ba3e34}
+.em-site-grid{display:grid;grid-template-columns:1fr 1fr;column-gap:9px;padding:3px 8px 6px}
+.em-site-card section{min-width:0;padding:3px 0;margin:0}.em-site-heading{font-size:.95em;margin:3px 0 4px;border-bottom:1px solid var(--dark-solid);padding-bottom:3px;display:flex;gap:3px;align-items:center;font-weight:bold}
+.em-site-economy,.em-site-access{grid-column:1/-1}.em-site-row,.em-site-deposit{display:flex;justify-content:space-between;gap:7px;padding:2px 0;align-items:baseline}.em-site-row>span,.em-site-deposit>span{flex:0 0 auto;font-size:.92em}.em-site-row strong,.em-site-deposit strong{text-align:right;min-width:0;overflow-wrap:anywhere;font-weight:bold}
+.em-site-deposit strong{display:flex;align-items:center;gap:3px}.em-site-good svg,.em-site-deposit svg{width:1.45em;height:1.45em;flex:none}
+.em-site-sub{display:block;font-size:.85em;margin:2px 0}.em-site-goods{display:grid;grid-template-columns:1fr 1fr;gap:2px 7px;max-height:7em;overflow:hidden}
+.em-site-good{display:flex;align-items:center;gap:3px;min-width:0}.em-site-good>span{min-width:0;overflow-wrap:anywhere}.em-site-good>strong{margin-left:auto;font-size:.85em;white-space:nowrap}
+.em-site-notes{padding:5px 8px;background:var(--bg-lighter);border-top:1px solid var(--dark-solid);font-size:.85em}.em-site-notes>div{display:flex;gap:4px;margin:2px 0}
+@media(max-width:600px){.em-site-card{width:min(315px,calc(100vw - 12px));font-size:10px}.em-site-grid{gap:2px 6px}.em-site-row{gap:4px;padding:1px 0}.em-site-head{padding:5px 7px}.em-site-verdict{padding:4px 6px}.em-site-notes{padding:3px 6px}}
+@media(max-height:530px){.em-site-card{font-size:9px}.em-site-grid{padding:1px 6px;gap:0 5px}.em-site-card section{padding:1px 0}.em-site-heading{margin:1px 0 2px;padding-bottom:1px}.em-site-row{padding:0}.em-site-goods{max-height:4em}.em-site-notes{padding:2px 5px}}

@@ -2,7 +2,6 @@
 import { Accounts } from "@/model/economy/accounts";
 import { Markets } from "@/model/economy/markets-generator";
 import { Routes } from "@/model/economy/routes-generator";
-import { Output } from "@/model/economy/output";
 import { Production } from "@/model/economy/production-generator";
 import { Pack } from "@/model/graph/pack-generator";
 import { Burgs } from "@/model/political/burgs-generator";
@@ -245,11 +244,4 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
   for(const i of pack.cells.i)pack.cells.pop[i]*=1+(rates.get(landOwner(i))??0);
   for(const b of pack.burgs)if(b?.i&&!b.removed&&b.state)b.population=(b.population||0)*(1+(rates.get(b.state)??0));
   States.collectStatistics();
-}
-export function siteInformation(i:number):string{
-  if(!isLand(i))return "Water — settlements require land";
-  const g=options.map.goods.find(g=>g.i===pack.cells.good[i]);
-  const output=Object.entries(Output.ofCell(i)).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([id,qty])=>(options.map.goods.find(g=>g.i===Number(id))?.name??id)+" "+qty.toFixed(1)).join(", ");
-  const dev=Development.ofCell(i),people=Math.round(pack.cells.pop[i]*options.map.units.population.scale);
-  return "Deposit: "+(g?.name??"none")+" · Rural output: "+(output||"none")+" · Development: "+dev+(dev?" ("+Development.getEra(dev)+")":"")+" · Rural people: "+people+" · "+(pack.cells.r[i]?"River access":"No river")+" · "+(pack.cells.t[i]===1?"Coastal":"Inland")+" · Settlement suitability: "+Math.round(settlementScore(i));
 }

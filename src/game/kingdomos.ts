@@ -19,8 +19,9 @@ import { Load } from "@/services/io/load";
 import { Save } from "@/services/io/save";
 import { advanceClock, frontier, pathBetween, nation, newCampaign, type Campaign, type HistoricalTask, type TaskKind } from "./rules";
 import { canConclude, createOpportunity, director, pendingTask, progressTask, reconcileProgress, selectFeatured } from "./director";
-import { applyLosses, capitalOf, canFound, cedeTo, claimPreview, foundNative, isLand, isMarket, landOwner, livingStates, recruitNative, recruitmentOptions, rerunEconomy, secedeNative, simulateYear, siteInformation, surveyWorld, towns, settlementSite, snapshot, measuredProgress, roadAt, investRoad } from "./world-simulation";
+import { applyLosses, capitalOf, canFound, cedeTo, claimPreview, foundNative, isLand, isMarket, landOwner, livingStates, recruitNative, recruitmentOptions, rerunEconomy, secedeNative, simulateYear, surveyWorld, towns, settlementSite, snapshot, measuredProgress, roadAt, investRoad } from "./world-simulation";
 import { createWorkspace, mountWorkspace, gameRequested, GAME_NAME, syncHeader } from "./interface/workspace";
+import { showSiteCard, hideSiteCard, siteCardVisible } from "./interface/site-card";
 import "./interface/theme.css";
 
 type SaveFile = { format: "kingdomos-campaign"; world: string; campaign: Campaign };
@@ -247,7 +248,8 @@ function syncNativeChrome():void{
 }
 function saveCampaign(): void {
   reconcile();
-  document.getElementById("ko-preview")?.remove(); document.getElementById("ko-selection")?.remove();
+  document.getElementById("ko-preview")?.remove();
+  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"))hideSiteCard(); document.getElementById("ko-selection")?.remove();
   const data: SaveFile = { format: "kingdomos-campaign", world: Save.prepareMapData(), campaign: requireGame() };
   drawPreview(); drawSelection();
   const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
@@ -329,7 +331,7 @@ function renderIntel(p:HTMLElement,s:State):void{
   p.append(elem("small","Regiments: "+(s.military?.length??0)+" · Land/sea power "+nfmt(Military.getPower(s.i))));
 }
 function render():void{
-  if(!panel)return;syncNativeChrome();reconcile();panel.replaceChildren();
+  if(!panel)return;hideSiteCard();syncNativeChrome();reconcile();panel.replaceChildren();
   const workspace=createWorkspace(panel);
   const header=elem("header","","ko-top");header.append(elem("strong",GAME_NAME));
   if(campaign){
@@ -449,9 +451,16 @@ function mount():void{
     panel=mountWorkspace();
     panel.addEventListener("keydown",e=>e.stopPropagation());
     document.addEventListener("pointermove",e=>{
-      if(!campaign||collapsed||busy||options.app.mode||tool==="inspect")return;
+      if(!campaign||collapsed||busy||options.app.mode||tool==="inspect"||e.buttons){hideSiteCard();return;}
       const id=mapCell(e)??-1;if(id!==hoverCell){hoverCell=id;drawPreview();}
+      if(id<0||!(tool==="found"||tool==="settle")){hideSiteCard();return;}
+      try{const s=current();showSiteCard(id,{tool,state:s?.i??0,valid:previewCells(id).length>0,minimumLand:s?Math.max(10,towns(s.i).length*8):10,setup:!!inSetup()},e.clientX,e.clientY);}catch(error){hideSiteCard();console.warn("Site card failed",error);}
     },true);
+    document.addEventListener("pointerdown",()=>hideSiteCard(),true);
+    document.addEventListener("pointercancel",hideSiteCard,true);
+    document.addEventListener("pointerout",e=>{if(!e.relatedTarget)hideSiteCard();},true);
+    window.addEventListener("blur",hideSiteCard);
+    window.addEventListener("resize",hideSiteCard);
     document.addEventListener("click",e=>{
       if(!campaign||collapsed||busy||options.app.mode||e.button!==0||e.defaultPrevented)return;
       const id=mapCell(e);if(id===undefined){if(e.target instanceof Element&&e.target.closest("#optionsContainer,#dialogs")){tool="inspect";trailCells=[];hoverCell=-1;drawPreview();}return;}selectedCell=id;
@@ -464,16 +473,14 @@ function mount():void{
     document.addEventListener("keyup",e=>{if(campaign&&e.shiftKey&&tool!=="inspect"){tool="inspect";trailCells=[];hoverCell=-1;drawPreview();}},true);
     document.addEventListener("keydown",e=>{if(e.key==="Escape"&&campaign&&!collapsed&&tool!=="inspect"&&!options.app.mode){chooseTool("inspect");render();}});
     window.addEventListener("kingdomos:map-tooltip",e=>{
-      if(!campaign||collapsed||options.app.mode||!["found","settle","paint","market","develop"].includes(tool))return;
-      const i=(e as CustomEvent<{cell:number}>).detail.cell;
-      try{tip(escapeHtml(siteInformation(i)+" · "+(previewCells(i).length?"Valid site":"Invalid site")));e.preventDefault();}catch(error){console.warn("Site tooltip failed",error);}
+      if(campaign&&!collapsed&&!options.app.mode&&(tool==="found"||tool==="settle")&&siteCardVisible())e.preventDefault();
     });
   }render();
 }
 window.addEventListener("map:generated",()=>{
   if(!gameRequested())return;
   document.title=GAME_NAME+" — independent world simulation";
-  mapReady=true;selectedCell=-1;hoverCell=-1;tool="inspect";trailCells=[];inspected=0;brush=3;sideTab="history";
+  hideSiteCard();mapReady=true;selectedCell=-1;hoverCell=-1;tool="inspect";trailCells=[];inspected=0;brush=3;sideTab="history";
   if(pending){
     const loaded=pending;pending=null;clearTimeout(pendingTimer);busy=false;
     const header=loaded.world.split("\r\n")[0].split("|");
