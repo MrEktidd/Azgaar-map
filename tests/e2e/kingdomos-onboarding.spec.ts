@@ -99,11 +99,20 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await page.evaluate(()=> (window as any).FMG.Controllers.StatesEditor.open());
   await expect(page.locator("#regenerateFeature")).toBeHidden();
   await page.evaluate(()=> (window as any).FMG.Dialog.closeAll());
-  const extra=await page.evaluate(id=>{const i=Array.from(pack.cells.i).find(i=>pack.cells.state[i]===id&&!pack.cells.burg[i]);if(i===undefined)throw Error("No native settlement cell");const [x,y]=pack.cells.p[i];return (window as any).FMG.Burgs.add(x,y);},state);
+  const extra=await page.evaluate(id=>{
+    const fmg=(window as any).FMG;
+    const towns=pack.burgs.filter(b=>b?.i&&!b.removed&&b.state===id);
+    fmg.Routes.add(towns[0].i,towns[1].i,"trails");
+    const before=JSON.stringify(pack.routes),original=fmg.Routes.connect;
+    let calls=0;fmg.Routes.connect=(...args:any[])=>{calls++;return original.apply(fmg.Routes,args);};
+    try{const i=Array.from(pack.cells.i).find(i=>pack.cells.state[i]===id&&!pack.cells.burg[i]);if(i===undefined)throw Error("No native settlement cell");const [x,y]=pack.cells.p[i],burg=fmg.Burgs.add(x,y);return {burg,calls,unchanged:before===JSON.stringify(pack.routes)};}finally{fmg.Routes.connect=original;}
+  },state);
+  expect(extra.calls).toBe(0);expect(extra.unchanged).toBe(true);
   await page.getByRole("button",{name:"Sync tasks"}).click();
   await page.getByRole("button",{name:"Advance turn"}).click();
   await expect(page.getByRole("button",{name:"Annual report"})).toBeEnabled();
-  await expect.poll(()=>page.evaluate(id=>!!pack.burgs[id]&&!pack.burgs[id].removed,extra)).toBe(true);
+  await expect.poll(()=>page.evaluate(id=>!!pack.burgs[id]&&!pack.burgs[id].removed,extra.burg)).toBe(true);
+  await expect(page.locator(".ko-opportunity")).toContainText("Tutorial Realm");
   await expect(page.locator(".ko-guide")).toHaveCount(0);
   // Load a deterministic historical task using the normal campaign save/load UI.
   await page.getByRole("button",{name:"Campaign",exact:true}).click();
@@ -115,6 +124,7 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   saved.campaign.director.opportunity={state,title:"Development test",description:"Develop one cell",tasks:[{kind:"develop",min:0,max:1,done:0}]};
   delete saved.campaign.director.baseline;
   saved.campaign.active=state;
+  expect(saved.campaign.director.mode).toBe("ruler");expect(saved.campaign.director.ruler).toBe(state);
   const chooserPromise=page.waitForEvent("filechooser");
   await page.getByRole("button",{name:"Load campaign",exact:true}).click();
   const chooser=await chooserPromise;

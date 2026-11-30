@@ -78,6 +78,8 @@ type PortCandidate = {
 };
 
 class BurgModule {
+  /** Host simulations can require explicit construction instead of automatically connecting new/moved burgs. */
+  autoConnectRoutes = true;
   /** the burg icons (styled subdirectories included) and the port anchors, drawn around the anchor at
    * 10 user units per em, so a `size` of 1 draws the plain circle 1em wide */
   readonly iconSets = [
@@ -834,7 +836,7 @@ class BurgModule {
     Development.settle(cellId);
     Pack.markChanged();
 
-    Routes.connect(cellId);
+    if (this.autoConnectRoutes) Routes.connect(cellId);
     return burgId;
   }
 
@@ -1108,7 +1110,7 @@ class BurgModule {
     const centered = pack.markets?.find(market => market.centerBurgId === burgId);
     if (centered) cells.market[cell] = centered.i;
     if (burg.port) burg.port = this.getPortWater(cell); // a port moved inland stops being one
-    if (!Routes.isConnected(cell)) Routes.connect(cell); // off the network it cannot trade
+    if (this.autoConnectRoutes && !Routes.isConnected(cell)) Routes.connect(cell); // off the network it cannot trade
     if (burg.label) Object.assign(burg.label, { dx: 0, dy: 0, pathPoints: undefined }); // a custom path no longer fits
   }
 

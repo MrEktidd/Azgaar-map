@@ -53,7 +53,8 @@ export function createOpportunity(c:Campaign,f:Facts):Opportunity {
   add("found","A people on the move","An expedition seeks a new homeland. Found an independent kingdom on neutral land, near or far from its origin.",0,1,2,["settle","develop"]);
   add("trail","Paths between peoples","Choose a route between two settlements. Add waypoints to shape its course.",0,1,5,["market","develop"]);
   add("road","The roads of commerce","Invest in upgrading an established trail to a road.",0,1,3,["market","develop"]);
-  const chosen=weighted(c,choices.map(v=>({value:v,weight:v.weight})));
+  const pool=director(c).mode==="ruler"?choices.filter(v=>!['found','secede','cede'].includes(v.major.kind)):choices;
+  const chosen=weighted(c,pool.map(v=>({value:v,weight:v.weight})));
   if(!chosen)return {state:f.id,title:"A quiet year",description:"No major intervention is possible. Other civilizations continue their own history.",tasks:[]};
   const tasks=[chosen.major];
   for(const kind of chosen.extras.filter(k=>k!==chosen.major.kind&&available(f,k)).slice(0,2))tasks.push(task(kind,0,kind==="expand"?Math.max(1,Math.min(12,f.expansion??3)):1));
@@ -74,4 +75,17 @@ export function progressTask(task:HistoricalTask,amount:number):void {
 /** Native edits may exceed the event budget; progress is capped, not the world. */
 export function reconcileProgress(task:HistoricalTask,measured:number):void {
   task.done=Math.max(0,Math.min(task.max,Math.floor(measured)));
+}
+
+// Ruler campaigns retain the opportunity system, but never rotate control away from the player.
+export function rulerOpportunity(c:Campaign,f:Facts,hasArmy:boolean):Opportunity{
+  const o=createOpportunity(c,f);
+  const forced:HistoricalTask[]=[];
+  if(f.frontier&&(f.land??0)<16)forced.push(task("expand",0,Math.max(1,Math.min(12,f.expansion??3))));
+  if(!hasArmy&&f.recruit)forced.push(task("recruit",0,1));
+  const tasks=[...forced,...o.tasks].filter((t,i,a)=>a.findIndex(x=>x.kind===t.kind)===i).slice(0,3);
+  if(tasks.length<3)for(const kind of ["trail","settle","develop","market","recruit"] as TaskKind[]){
+    if(tasks.length>=3)break;if(available(f,kind)&&!tasks.some(t=>t.kind===kind))tasks.push(task(kind,0,1));
+  }
+  return forced.length?{state:f.id,title:"Establish your realm",description:"Secure land, gather your first forces and develop a sustainable homeland.",tasks}: {...o,tasks};
 }

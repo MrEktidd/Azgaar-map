@@ -10,8 +10,10 @@ import { Stability } from "@/model/political/stability";
 import { States, type State } from "@/model/political/states-generator";
 import { Cultures } from "@/model/society/cultures-generator";
 import { Development } from "@/model/society/development-generator";
-import { creditTurn, frontier, frontierBrush, nation, random, type Campaign, type TurnBaseline, type TaskKind } from "./rules";
+import { creditTurn, frontier, frontierBrush, pathBetween, nation, random, type Campaign, type TurnBaseline, type TaskKind } from "./rules";
 import type { Facts } from "./director";
+import { knownRadius, regionDistances, raidChance } from "./regional-rules";
+import type { LocalIncident } from "./rules";
 
 export const livingStates=()=>pack.states.filter(s=>s.i&&!s.removed);
 export const towns=(id:number)=>pack.burgs.filter(b=>b?.i&&!b.removed&&b.state===id);
@@ -213,7 +215,7 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
         const i=a.empty.filter(i=>settlementSite(s.i,i)).sort((x,y)=>scoreSite(y)-scoreSite(x))[0];
         if(i!==undefined){const [x,y]=pack.cells.p[i],b=Burgs.add(x,y);log(s.name+" founded "+pack.burgs[b].name,[s.i]);continue;}
       }
-      if(f.trails&&roll<.76){const pair=routePairs(s.i)[0];if(pair){Routes.add(pair[0],pair[1],"trails");log(s.name+" built a trail between "+pack.burgs[pair[0]].name+" and "+pack.burgs[pair[1]].name,[s.i]);continue;}}
+      if(f.trails&&roll<.76){const pair=routePairs(s.i)[0];if(pair){const from=pack.burgs[pair[0]],to=pack.burgs[pair[1]],path=pathBetween(from.cell,to.cell,j=>pack.cells.c[j],j=>isLand(j)&&landOwner(j)===s.i);if(path.length>1){Routes.create(path.map(j=>j===from.cell?[from.x,from.y]:j===to.cell?[to.x,to.y]:pack.cells.p[j]),"trails");log(s.name+" built a trail between "+from.name+" and "+to.name,[s.i]);continue;}}}
       if(f.building&&a.market.length&&roll<.77){
         const b=a.market.find(id=>!isMarket(id)&&pack.burgs[id]?.state===s.i&&!pack.burgs[id].removed);
         if(b!==undefined){Markets.addMarket(b);log(s.name+" opened a market",[s.i]);continue;}
@@ -229,7 +231,7 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
       }
     }catch(error){console.warn("KingdomOS autonomous action skipped",s.i,error);}
   }
-  if(neutral.length&&random(c)<.12){
+  if(c.director?.mode!=="ruler"&&neutral.length&&random(c)<.12){
     const candidates=neutral.filter(i=>!landOwner(i)&&pack.cells.c[i].every(j=>!landOwner(j)));
     const i=pick(c,candidates);
     if(i!==undefined)try{const id=foundNative(i);nation(c,id);log(pack.states[id].name+" emerged independently",[id]);}catch(e){console.warn("Autonomous founding skipped",e);}
@@ -244,4 +246,80 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
   for(const i of pack.cells.i)pack.cells.pop[i]*=1+(rates.get(landOwner(i))??0);
   for(const b of pack.burgs)if(b?.i&&!b.removed&&b.state)b.population=(b.population||0)*(1+(rates.get(b.state)??0));
   States.collectStatistics();
+}
+
+export function knownRegion(id:number){
+  const state=pack.states[id],capital=state?.i&&!state.removed?capitalOf(state):undefined;
+  const radius=knownRadius(capital?Development.ofCell(capital.cell):0);
+  const seeds=Array.from(pack.cells.i).filter(i=>landOwner(i)===id&&id>0);
+  const cells=regionDistances(seeds,radius,i=>pack.cells.c[i],isLand);
+  const nations=new Set([...cells.keys()].map(landOwner).filter(i=>i>0&&i!==id&&pack.states[i]?.i&&!pack.states[i].removed));
+  return {radius,cells,nations};
+}
+export function troopCount(s:State):number{return (s.military??[]).reduce((n,r)=>n+Military.getTroops(r.a),0);}
+/** New nearby settlements arise as independent tribal polities, not player colonies. */
+export function spawnLocalRival(c:Campaign,player:number,log:Log,initial=false):number|undefined{
+  if(!pack.states[player]?.i||pack.states[player].removed)return;
+  const region=knownRegion(player);
+  if(region.nations.size>=3||(!initial&&random(c)>(region.nations.size===0?.65:.24)))return;
+  const candidates=[...region.cells].filter(([i,d])=>d>=3&&d<=region.radius-1&&canFound(i)&&pack.cells.pop[i]>0&&pack.cells.c[i].every(j=>!landOwner(j))).map(([i])=>i);
+  const viable=candidates.map(i=>({i,land:frontier(i,5,j=>pack.cells.c[j],j=>canFound(j)&&region.cells.has(j))})).filter(v=>v.land.length>=5);
+  if(!viable.length)return;
+  viable.sort((a,b)=>settlementScore(b.i)-settlementScore(a.i));
+  const selected=pick(c,viable.slice(0,Math.min(20,viable.length)));
+  try{
+    const id=foundNative(selected.i),state=pack.states[id];nation(c,id);States.setCells(id,selected.land.filter(i=>i!==selected.i));
+    const capital=capitalOf(state);
+    const choice=recruitmentOptions(state).find(u=>options.map.military.units.some(t=>t.name===u.name&&t.type==="levies"));
+    if(capital&&choice)recruitNative(state,choice.name,Math.min(choice.count,8+Math.floor(random(c)*17)),capital.i);
+    States.setRelation(player,id,"Rival");
+    log(state.name+" emerged nearby with "+state.cells+" cells, one settlement and "+troopCount(state)+" troops",[player,id]);
+    return id;
+  }catch(error){console.warn("Nearby founding skipped",error);return;}
+}
+export function localIncident(c:Campaign,player:number):LocalIncident|undefined{
+  const state=pack.states[player];if(!state?.i||state.removed)return;
+  const known=knownRegion(player).nations, stability=Stability.get(player)?.stability??.5;
+  const rebels=towns(player).filter(b=>!b.capital);
+  if(rebels.length&&c.turn>3&&random(c)<Math.max(.015,(.55-stability)*.30)){
+    return {kind:"rebellion",actor:player,target:player,burg:pick(c,rebels).i};
+  }
+  const hostile=[...known].map(id=>pack.states[id]).filter(s=>["Rival","Enemy"].includes(state.diplomacy?.[s.i])&&troopCount(s)>0);
+  if(hostile.length&&c.turn>=2&&random(c)<(c.turn===2?.75:.30))return {kind:"raid",actor:pick(c,hostile).i,target:player};
+}
+export function skirmish(c:Campaign,attackerId:number,defenderId:number,log:Log):string{
+  const attacker=pack.states[attackerId],defender=pack.states[defenderId];
+  if(!attacker?.i||attacker.removed||!defender?.i||defender.removed||attackerId===defenderId)throw Error("A combatant no longer exists.");
+  const power=Military.getPower(attackerId),opposition=Military.getPower(defenderId);
+  if(power<=0)throw Error("The attacker needs a fighting force.");
+  States.setRelation(attackerId,defenderId,"Enemy");
+  const won=random(c)<raidChance(power,opposition);
+  applyLosses(attacker,won?.06:.20);applyLosses(defender,won?.20:.06);
+  const winner=won?attacker:defender,loser=won?defender:attacker;
+  const from=nation(c,loser.i),loot=Math.max(0,Math.min(25,Math.floor(from.gold)));
+  from.gold-=loot;nation(c,winner.i).gold+=loot;
+  const message=winner.name+" defeated "+loser.name+" in a skirmish"+(loot?" and took "+loot+" G":"")+".";
+  log(message,[attackerId,defenderId]);return message;
+}
+export function resolveIncident(c:Campaign,choice:"fight"|"pay"|"ignore",log:Log):void{
+  const event=c.director?.incident;if(!event||event.resolved)return;
+  const target=pack.states[event.target],actor=pack.states[event.actor];
+  if(!target?.i||target.removed||!actor?.i||actor.removed){event.resolved="The event lapsed.";return;}
+  if(event.kind==="raid"){
+    if(choice==="pay"){
+      const n=nation(c,target.i);if(n.gold<25)throw Error("You need 25 G to pay tribute.");
+      n.gold-=25;nation(c,actor.i).gold+=25;event.resolved=target.name+" paid tribute to "+actor.name+" and avoided battle.";log(event.resolved,[target.i,actor.i]);return;
+    }
+    if(Military.getPower(actor.i)<=0){event.resolved="The raiders disbanded before attacking.";return;}
+    event.resolved=skirmish(c,actor.i,target.i,log);
+  }else{
+    const b=event.burg===undefined?undefined:pack.burgs[event.burg];
+    if(!b?.i||b.removed||b.capital||b.state!==target.i){event.resolved="The dispute lapsed.";return;}
+    if(choice==="pay"){
+      const n=nation(c,target.i);if(n.gold<40)throw Error("You need 40 G to negotiate a settlement.");
+      n.gold-=40;event.resolved=target.name+" negotiated a settlement at "+b.name+".";log(event.resolved,[target.i]);return;
+    }
+    const id=secedeNative(target,b.i);nation(c,id);States.setRelation(target.i,id,"Enemy");
+    event.resolved=pack.states[id].name+" broke away from "+target.name+", beginning a civil conflict.";log(event.resolved,[target.i,id]);
+  }
 }
