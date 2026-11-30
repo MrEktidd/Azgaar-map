@@ -148,7 +148,17 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   const fs=await import("node:fs/promises");
   const saved=JSON.parse(await fs.readFile((await download.path())!,"utf8"));
   saved.campaign.director.opportunity={state,title:"Development test",description:"Develop one cell",tasks:[{kind:"develop",min:0,max:1,done:0}]};
-  delete saved.campaign.director.baseline;
+  // Model a cell acquired during this year: its development was not in the turn-start baseline.
+  const newlyClaimed=await page.evaluate(id=>{
+    const {cells}=pack;
+    const i=Array.from(cells.i).find(i=>cells.state[i]===id&&cells.h[i]>=20&&!cells.burg[i]&&cells.pop[i]>0&&cells.development[i]<100);
+    if(i===undefined)throw Error("No populated owned rural cell for development regression");return i;
+  },state);
+  const baseline=saved.campaign.director.baseline;
+  baseline.land=baseline.land.filter((i:number)=>i!==newlyClaimed);
+  delete baseline.development[newlyClaimed];
+  saved.campaign.director.legacyCredit=false;
+  saved.campaign.director.opportunity.tasks[0].committed=0;
   saved.campaign.active=state;
   expect(saved.campaign.director.mode).toBe("ruler");expect(saved.campaign.director.ruler).toBe(state);
   const chooserPromise=page.waitForEvent("filechooser");
@@ -158,14 +168,13 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await expect(page.getByRole("heading",{name:"Development test"})).toBeVisible({timeout:60000});
   await page.getByRole("button",{name:"Focus featured kingdom"}).click();
   await page.getByRole("button",{name:/Develop cell/}).click();
-  const target=await page.evaluate(id=>{
+  const target=await page.evaluate(i=>{
+    const [x,y]=pack.cells.p[i];(window as any).FMG.zoomTo(x,y,6,0);
     const matrix=document.querySelector<SVGGElement>("#viewbox")!.getScreenCTM()!;
-    for(const i of pack.cells.i){
-      if(pack.cells.state[i]!==id||pack.cells.h[i]<20||(!pack.cells.pop[i]&&!pack.cells.burg[i])||pack.cells.development[i]>=100)continue;
-      const [x,y]=pack.cells.p[i],p=new DOMPoint(x,y).matrixTransform(matrix);
-      if(document.getElementById("map")?.contains(document.elementFromPoint(p.x,p.y)))return {i,x:p.x,y:p.y,level:pack.cells.development[i],all:Array.from(pack.cells.development)};
-    }throw Error("No eligible visible development cell");
-  },state);
+    const p=new DOMPoint(x,y).matrixTransform(matrix);
+    if(!document.getElementById("map")?.contains(document.elementFromPoint(p.x,p.y)))throw Error("Development cell is obscured");
+    return {i,x:p.x,y:p.y,level:pack.cells.development[i],all:Array.from(pack.cells.development)};
+  },newlyClaimed);
   await page.mouse.move(target.x,target.y);
   await expect(siteCard).toBeVisible();
   await expect(siteCard).toContainText("Development upgrade");
@@ -177,6 +186,21 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await expect(siteCard).toBeHidden();
   const expected=target.all.slice();expected[target.i]=Math.min(100,target.level+2);
   await expect.poll(()=>page.evaluate(()=>Array.from(pack.cells.development))).toEqual(expected);
+  await expect(page.getByRole("button",{name:/Develop cell/})).toBeDisabled();
+  await expect(page.locator(".ko-task").filter({has:page.getByRole("button",{name:/Develop cell/})})).toContainText("1 / 1 actions · Complete");
+  await page.getByRole("button",{name:"Sync tasks"}).click();
+  await expect(page.getByRole("button",{name:/Develop cell/})).toBeDisabled();
+  await page.getByRole("button",{name:"Campaign",exact:true}).click();
+  const completedDownload=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Save campaign",exact:true}).click();
+  const completedSave=JSON.parse(await fs.readFile((await (await completedDownload).path())!,"utf8"));
+  expect(completedSave.campaign.director.opportunity.tasks[0]).toMatchObject({kind:"develop",done:1,committed:1});
+  const completedChooser=page.waitForEvent("filechooser");
+  await page.getByRole("button",{name:"Load campaign",exact:true}).click();
+  await (await completedChooser).setFiles({name:"completed-development.kingdom.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(completedSave))});
+  await expect(page.getByRole("heading",{name:"Development test"})).toBeVisible({timeout:60000});
+  await expect(page.getByRole("button",{name:/Develop cell/})).toBeDisabled();
+  expect(await page.evaluate(i=>pack.cells.development[i],newlyClaimed)).toBe(expected[newlyClaimed]);
   await page.setViewportSize({width:390,height:844});
   await expect.poll(()=>page.evaluate(()=>{const h=document.querySelector(".ko-top")!.getBoundingClientRect(),map=document.getElementById("map")!.getBoundingClientRect(),side=document.querySelector(".ko-side")!.getBoundingClientRect(),native=document.getElementById("optionsContainer")!.getBoundingClientRect();return h.bottom<=map.top+1&&h.bottom<=side.top+1&&h.bottom<=native.top+1&&map.bottom<=innerHeight+1;})).toBe(true);
 });

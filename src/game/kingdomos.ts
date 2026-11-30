@@ -18,7 +18,7 @@ import { Layers } from "@/renderers/layers";
 import { Load } from "@/services/io/load";
 import { Save } from "@/services/io/save";
 import { advanceClock, pathBetween, nation, newCampaign, type Campaign, type HistoricalTask, type TaskKind } from "./rules";
-import { canConclude, createOpportunity, director, pendingTask, progressTask, reconcileProgress, selectFeatured, rulerOpportunity } from "./director";
+import { canConclude, createOpportunity, director, pendingTask, progressTask, reconcileProgress, restoreTaskCredit, selectFeatured, rulerOpportunity } from "./director";
 import { applyLosses, capitalOf, canFound, cedeTo, claimPreview, foundNative, isLand, isMarket, landOwner, livingStates, recruitNative, recruitmentOptions, rerunEconomy, secedeNative, simulateYear, surveyWorld, towns, settlementSite, snapshot, measuredProgress, roadAt, investRoad, knownRegion, spawnLocalRival, troopCount, localIncident, resolveIncident, skirmish } from "./world-simulation";
 import { createWorkspace, mountWorkspace, gameRequested, GAME_NAME, gameRelease, syncHeader } from "./interface/workspace";
 import { nextDevelopment } from "./development-rules";
@@ -110,10 +110,11 @@ function reconcile():void{
   if(!campaign||inSetup()||options.app.mode)return;
   const d=director(campaign),o=d.opportunity;
   if(!o)return;
+  for(const t of o.tasks)restoreTaskCredit(t);
   if(!d.baseline||d.baseline.state!==o.state){d.baseline=snapshot(o.state);d.legacyCredit=true;return;}
   const now=snapshot(o.state);
   for(const t of o.tasks){
-    // Old campaign saves preserve already earned progress; current saves measure live native changes.
+    // Native edits can change the measured progress, but committed game actions cannot be refunded.
     const amount=measuredProgress(d.baseline,t.kind,now,d.migrationFoundings);
     reconcileProgress(t,d.legacyCredit?Math.max(t.done,amount):amount);
   }
@@ -208,7 +209,7 @@ function executeMap(i:number):void{
     return;
   }
   reconcile();
-  if(!allowed(tool))throw Error("This tool is unavailable for the current turn");
+  if(!allowed(tool)){tool="inspect";hoverCell=-1;trailCells=[];drawPreview();throw Error("This tool is unavailable for the current turn");}
   const cells=previewCells(i);if(!cells.length)throw Error("Invalid site. "+instructions[tool]);
   const t=taskFor(tool),s=current(),previousTowns=s?towns(s.i).length:0;
   let amount=1;

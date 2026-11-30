@@ -36,7 +36,7 @@ export function available(f: Facts, kind: TaskKind): boolean {
     case "road":return (f.roads??0)>0&&f.building;
   }
 }
-const task=(kind:TaskKind,min:number,max:number):HistoricalTask=>({kind,min,max,done:0});
+const task=(kind:TaskKind,min:number,max:number):HistoricalTask=>({kind,min,max,done:0,committed:0});
 export function createOpportunity(c:Campaign,f:Facts):Opportunity {
   type Candidate={title:string;description:string;major:HistoricalTask;weight:number;extras:TaskKind[]};
   const choices:Candidate[]=[];
@@ -70,11 +70,13 @@ export function canConclude(o:Opportunity|null):boolean {
 export function progressTask(task:HistoricalTask,amount:number):void {
   if(!Number.isInteger(amount)||amount<1||task.done+amount>task.max)throw Error("Action exceeds this opportunity's limit");
   task.done+=amount;
+  // Once a guided action is spent, later snapshot reconciliation cannot refund it.
+  task.committed=task.done;
 }
 
 /** Native edits may exceed the event budget; progress is capped, not the world. */
 export function reconcileProgress(task:HistoricalTask,measured:number):void {
-  task.done=Math.max(0,Math.min(task.max,Math.floor(measured)));
+  task.done=Math.max(0,Math.min(task.max,Math.max(task.committed??0,Math.floor(measured))));
 }
 
 // Ruler campaigns retain the opportunity system, but never rotate control away from the player.
@@ -88,4 +90,9 @@ export function rulerOpportunity(c:Campaign,f:Facts,hasArmy:boolean):Opportunity
     if(tasks.length>=3)break;if(available(f,kind)&&!tasks.some(t=>t.kind===kind))tasks.push(task(kind,0,1));
   }
   return forced.length?{state:f.id,title:"Establish your realm",description:"Secure land, gather your first forces and develop a sustainable homeland.",tasks}: {...o,tasks};
+}
+
+/** Older saves did not distinguish guided actions from native edits. Preserve their existing credit for the current year. */
+export function restoreTaskCredit(task:HistoricalTask):void {
+  if(task.committed===undefined)task.committed=Math.max(0,Math.min(task.max,task.done));
 }

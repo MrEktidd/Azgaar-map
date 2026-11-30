@@ -94,14 +94,12 @@ const preloadApp = (): Plugin => {
   };
 };
 
-// Empires has its own release number. CI adds the source revision automatically,
-// and stamps the HTML itself so the release is visible before JavaScript loads.
+// Empires has its own release number, stamped into HTML before JavaScript loads.
 const empiresRelease: Plugin = {
   name: "empires-release",
   transformIndexHtml(html) {
     const { version } = JSON.parse(readFileSync("src/game/version.json", "utf8")) as { version: string };
-    const revision = process.env.GITHUB_SHA?.slice(0, 7);
-    const label = "v" + version + (revision ? " · " + revision : " · local");
+    const label = "v" + version;
     return html.replace("%EMPIRES_RELEASE%", label);
   }
 };
