@@ -4,7 +4,7 @@ import { waitForMap } from "./wait-for-map";
 test("guided frontier: capital, paint and settlement", async ({ page }) => {
   test.setTimeout(180_000);
   page.on("dialog", dialog => dialog.accept());
-  await page.goto((process.env.KINGDOMOS_PAGES?"/Azgaar-map/":"/Fantasy-Map-Generator/")+"?kingdomos=1");
+  await page.goto((process.env.KINGDOMOS_PAGES?"/Azgaar-map/":"/Fantasy-Map-Generator/")+"?empires=1");
   await waitForMap(page);
   await page.getByRole("button", { name: "Start fresh frontier" }).click();
   await expect(page.getByRole("heading",{name:"Place a capital"})).toBeVisible();
@@ -70,6 +70,16 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await page.getByRole("button",{name:"Focus capital"}).click();
   await page.getByRole("button",{name:"Begin history",exact:true}).click();
   await expect(page.locator(".ko-opportunity")).toBeVisible();
+  await expect(page).toHaveTitle(/Azgaar Empires/);
+  await page.getByRole("button",{name:"Collapse Empires panel"}).click();
+  await expect(page.locator(".ko-side-content")).toBeHidden();
+  await expect(page.locator(".ko-top")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Advance turn"})).toBeVisible();
+  await page.getByRole("button",{name:"Open Empires panel"}).click();
+  const colors=await page.evaluate(()=>{const root=document.documentElement;const old=root.style.getPropertyValue("--bg-light");root.style.setProperty("--bg-light","rgb(17, 103, 151)");const actual=getComputedStyle(document.querySelector(".ko-side")!).backgroundColor;root.style.setProperty("--bg-light",old);return actual;});
+  expect(colors).toBe("rgb(17, 103, 151)");
+  await page.evaluate(()=>{document.getElementById("tooltip")!.textContent="Tooltip line one\\nTooltip line two\\nTooltip line three".replaceAll("\\n","\n");});
+  await expect.poll(()=>page.evaluate(()=>document.querySelector(".ko-turn")!.getBoundingClientRect().bottom<=document.getElementById("tooltip")!.getBoundingClientRect().top)).toBe(true);
   await expect(page.getByRole("button",{name:"Toggle god mode"})).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Advance turn"})).toBeEnabled();
   await page.evaluate(()=> (window as any).FMG.Controllers.StatesEditor.open());

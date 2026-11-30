@@ -1,0 +1,41 @@
+/* Layout only. Theme tokens are supplied live by Azgaar's Options → theme controls. */
+.ko-shell{position:fixed;inset:0;z-index:100;pointer-events:none;font-family:var(--monospace);font-size:inherit;color:inherit;--empires-tooltip-space:24px;--empires-bottom:calc(max(32px,var(--empires-tooltip-space)) + .5vw + 10px);--empires-side-width:clamp(230px,25vw,360px)}
+.ko-shell>*{pointer-events:auto;box-sizing:border-box}
+.ko-shell button,.ko-shell input,.ko-shell select{font-family:inherit;font-size:inherit;box-sizing:border-box}
+.ko-shell button:focus-visible,.ko-shell input:focus-visible,.ko-shell select:focus-visible{outline:2px solid var(--dark-solid);outline-offset:1px}
+.ko-shell button:disabled{opacity:.5;cursor:default}
+.ko-shell .ko-top,.ko-shell .ko-side,.ko-shell .ko-turn,.ko-shell .ko-stat-settings{background:var(--bg-light);border:1px solid var(--dark-solid)}
+.ko-shell .ko-top{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:.65em;flex-wrap:wrap;max-width:calc(100vw - 2 * var(--empires-side-width) - 32px);min-width:220px;padding:.4em .65em;white-space:normal}
+.ko-top strong{font-weight:bold}.ko-top small{font-size:inherit;white-space:nowrap}.ko-top button,.ko-turn button,.ko-stat-settings button{background:var(--bg-lighter);border:0;padding:.45em .75em}
+.ko-shell .ko-top button:hover,.ko-shell .ko-turn button:hover{background:var(--header-active)}
+.ko-shell .ko-side{position:absolute;right:10px;top:10px;width:var(--empires-side-width);max-height:calc(100vh - var(--empires-bottom) - 24px);display:flex;flex-direction:column;min-height:0}
+.ko-shell .ko-side.ko-collapsed{width:auto;background:none;border:0}
+.ko-side-tabs{flex:none;height:auto;min-height:2.2em;align-items:stretch}
+.ko-side-tabs button.options{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:.55em .5em}
+.ko-side-tabs button.ko-arrow{flex:none;width:2.25em;padding:.55em .45em}
+.ko-collapsed .ko-side-tabs{border:0}.ko-collapsed .ko-arrow{border:1px solid var(--dark-solid)}
+.ko-shell .ko-side-content{display:block;overflow:auto;min-height:0;padding:.4em .9em .8em;opacity:1;scrollbar-width:thin}
+.ko-shell .ko-side-content[hidden]{display:none}
+.ko-side-content section{margin:.55em 0;padding:.15em 0;border:0;background:none}
+.ko-side-content section+section{border-top:1px solid var(--dark-solid);padding-top:.55em}
+.ko-side-content h2{font-size:1.15em;margin:.4em 0;font-weight:bold}.ko-side-content h3{font-size:1em;margin:.6em 0 .3em}
+.ko-side-content p{margin:.4em 0;line-height:1.45}.ko-side-content small{display:block;font-size:.9em;margin:.2em 0;line-height:1.4}
+.ko-side-content button{margin:.2em .15em .2em 0;max-width:100%;white-space:normal}
+.ko-shell .ko-primary{background:var(--header);color:white;font-weight:bold}.ko-shell .ko-primary:hover{background:var(--header-active);color:white}
+.ko-shell .ko-active{background:var(--header);color:white}
+.ko-shell label{display:flex;align-items:center;justify-content:space-between;gap:.5em;margin:.4em 0}
+.ko-shell input:not([type=checkbox]),.ko-shell select{min-width:0;max-width:62%;font-size:.95em}
+.ko-tools{display:grid;grid-template-columns:repeat(4,1fr);gap:.2em}.ko-tools button{font-size:1.35em;margin:0;padding:.4em;text-align:center}
+.ko-swatch{width:.85em;height:.85em;display:inline-block;border:1px solid var(--dark-solid);margin-right:.4em}
+.ko-steps{display:flex;gap:.25em;flex-wrap:wrap}.ko-steps span{padding:.3em;background:var(--bg-lighter);font-size:.85em}.ko-steps .ko-now{background:var(--header);color:white}.ko-steps .ko-done{font-weight:bold}
+.ko-event-heading{display:flex;align-items:center;justify-content:space-between;gap:.4em}.ko-event-heading button{font-size:.85em;padding:.35em}
+.ko-task{border-top:1px solid var(--dark-solid);padding:.3em 0}.ko-shell .ko-task-action{width:100%;text-align:left}.ko-task-detail{padding:.15em}
+.ko-progress{height:4px;background:var(--bg-disabled)}.ko-progress>div{height:100%;background:var(--dark-solid)}
+.ko-status{border-left:2px solid var(--dark-solid);padding:.4em;background:var(--bg-lighter);overflow-wrap:anywhere}
+.ko-shell .ko-turn{position:absolute;bottom:var(--empires-bottom);left:50%;transform:translateX(-50%);padding:.35em .7em;text-align:center;max-width:calc(100vw - 2 * var(--empires-side-width) - 24px);min-width:190px}
+.ko-turn small{display:block;font-size:.85em;margin:.2em 0}.ko-turn button{font-weight:bold;min-width:9em}
+.ko-shell .ko-stat-settings{position:absolute;top:4.5em;left:50%;transform:translateX(-50%);width:15em;padding:.7em}
+.ko-stat-settings input.native{display:inline-block;accent-color:var(--header)}
+.ko-restricted #regenerateFeature,.ko-restricted #newMapButton,.ko-restricted #regenerate,.ko-restricted #editHeightmapButton,.ko-restricted .ko-hide-native{display:none!important}
+@media(max-width:850px){.ko-shell{--empires-side-width:min(43vw,300px)}.ko-shell .ko-top{top:10px;left:50%;max-width:calc(100vw - 2 * 44px);min-width:0;transform:translateX(-50%);font-size:.9em}.ko-shell .ko-side{top:6em}.ko-shell .ko-side.ko-collapsed{top:10px}.ko-shell .ko-turn{max-width:calc(100vw - 24px)}}
+@media print{.ko-shell{display:none}}

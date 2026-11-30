@@ -2,12 +2,12 @@
   "background_color": "#fff",
   "display": "standalone",
   "orientation": "any",
-  "name": "KingdomOS Reborn",
-  "short_name": "KingdomOS",
-  "description": "A geopolitical strategy sandbox powered by Azgaar",
+  "name": "Azgaar Empires",
+  "short_name": "Empires",
+  "description": "Independent community world simulation based on Azgaar's Fantasy Map Generator",
   "scope": "./",
-  "start_url": "./?kingdomos=1&source=pwa",
-  "url": "https://mrektidd.github.io/Azgaar-map/?kingdomos=1",
+  "start_url": "./?empires=1&source=pwa",
+  "url": "https://mrektidd.github.io/Azgaar-map/?empires=1",
   "icons": [
     {
       "src": "images/icons/icon_x512.png",
