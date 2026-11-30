@@ -22,7 +22,7 @@ export const capitalOf=(s:State)=>pack.burgs[s.capital]?.capital&&pack.burgs[s.c
 export const isMarket=(id:number)=>pack.markets.some(m=>m.centerBurgId===id);
 export const claimPreview=(s:State,i:number,n:number)=>frontierBrush(i,n,s.i,j=>pack.cells.c[j],landOwner,isLand);
 export const cedeTo=(s:State,i:number)=>isLand(i)&&landOwner(i)===s.i&&i!==pack.burgs[s.capital]?.cell&&i!==s.center?pack.cells.c[i].map(landOwner).find(id=>id&&id!==s.i&&s.diplomacy?.[id]==="Enemy"):undefined;
-export const canFound=(s:State,i:number)=>isLand(i)&&!landOwner(i)&&pack.cells.c[i].some(j=>landOwner(j)===s.i);
+export const canFound=(i:number)=>isLand(i)&&!landOwner(i)&&!pack.cells.burg[i];
 
 /** Use graph distance, rural suitability and resource access rather than a fixed pixel radius. */
 export function settlementSite(id:number,i:number):boolean{
@@ -51,41 +51,37 @@ export function investRoad(c:Campaign,s:State,routeId:number):void{
   if(n.gold<cost)throw Error("Road investment requires 40 gold");
   Routes.setGroup(r.i,"roads");n.gold-=cost;
 }
-/** Connect isolated burgs without regenerating or replacing existing routes. */
-export function connectSettlements(log?:(message:string,ids?:number[])=>void):void{
-  for(const s of livingStates()){
-    const bs=towns(s.i);
-    if(bs.length<2)continue;
-    for(const b of bs){
-      if(Routes.isConnected(b.cell))continue;
-      const candidates=bs.filter(t=>t.i!==b.i&&t.feature===b.feature).sort((a,z)=>Math.hypot(a.x-b.x,a.y-b.y)-Math.hypot(z.x-b.x,z.y-b.y));
-      if(!candidates.length)continue;
-      try{
-        if(!Routes.connect(b.cell))Routes.add(b.i,candidates[0].i,"trails");
-        log?.("A trail connected "+b.name+" to the transport network",[s.i]);
-      }catch(error){console.warn("No valid land trail for "+b.name,error);}
-    }
+/** Player trails are explicit. AI can choose a separate transport investment in its own turn. */
+export function routePairs(id:number):[number,number][]{
+  const bs=towns(id), pairs:[number,number][]=[];
+  // Prefer isolated settlements; do not repeatedly build links between already connected towns.
+  for(const b of bs){
+    if(Routes.isConnected(b.cell))continue;
+    const other=bs.filter(t=>t.i!==b.i&&t.feature===b.feature).sort((a,z)=>Math.hypot(a.x-b.x,a.y-b.y)-Math.hypot(z.x-b.x,z.y-b.y))[0];
+    if(other)pairs.push([b.i,other.i]);
   }
+  return pairs;
 }
 export function snapshot(state:number):TurnBaseline{
   const s=pack.states[state], land=Array.from(pack.cells.i).filter(i=>landOwner(i)===state);
   return {state,land,burgs:towns(state).map(b=>b.i),markets:pack.markets.filter(m=>pack.burgs[m.centerBurgId]?.state===state).map(m=>m.i),
-    roads:pack.routes.filter(r=>r.group==="roads"&&r.points.every(p=>landOwner(p[2])===state)).map(r=>r.i),
+    trails:stateTrails(state).map(r=>r.i),roads:pack.routes.filter(r=>r.group==="roads"&&r.points.every(p=>landOwner(p[2])===state)).map(r=>r.i),
     development:Object.fromEntries(land.map(i=>[i,Development.ofCell(i)])),troops:(s?.military??[]).reduce((n,r)=>n+Military.getTroops(r.a),0),
     nations:livingStates().map(s=>s.i),neighbors:s?.neighbors??[]};
 }
-export function measuredProgress(base:TurnBaseline,kind:TaskKind,now=snapshot(base.state)):number{
+export function measuredProgress(base:TurnBaseline,kind:TaskKind,now=snapshot(base.state),migrations:number[]=[]):number{
   const before=new Set(base.land);
   switch(kind){
     case "expand":return now.land.filter(i=>!before.has(i)).length;
     case "settle":return now.burgs.filter(i=>!base.burgs.includes(i)).length;
     case "market":return now.markets.filter(i=>!base.markets.includes(i)).length;
+    case "trail":return (now.trails??[]).filter(i=>!(base.trails??now.trails??[]).includes(i)).length;
     case "road":return now.roads.filter(i=>!base.roads.includes(i)).length;
     case "recruit":return Math.max(0,now.troops-base.troops)>0?1:0;
     case "develop":return Object.entries(base.development).some(([i,v])=>landOwner(Number(i))===base.state&&Development.ofCell(Number(i))>v)?1:0;
     case "secede":return livingStates().filter(s=>!base.nations.includes(s.i)&&base.burgs.includes(s.capital)).length;
     case "cede":return base.land.filter(i=>landOwner(i)!==base.state&&landOwner(i)>0&&pack.states[base.state]?.diplomacy?.[landOwner(i)]==="Enemy").length;
-    case "found":return livingStates().filter(s=>!base.nations.includes(s.i)&&!before.has(s.center)&&pack.cells.c[s.center].some(j=>landOwner(j)===base.state)).length;
+    case "found":return livingStates().filter(s=>!base.nations.includes(s.i)&&!before.has(s.center)&&(migrations.includes(s.i)||pack.cells.c[s.center].some(j=>landOwner(j)===base.state))).length;
   }
 }
 export function recruitmentOptions(s:State):{name:string;count:number}[]{
@@ -142,6 +138,7 @@ type Sites={frontier:number[];empty:number[];market:number[];develop:number[];re
 const sites=():Sites=>({frontier:[],empty:[],market:[],develop:[],rebels:[],cede:[]});
 export type WorldNation={state:State;facts:Facts;sites:Sites};
 export function surveyWorld():WorldNation[]{
+  const migration=Array.from(pack.cells.i).some(canFound);
   const byId=new Map(livingStates().map(s=>[s.i,{state:s,sites:sites()}]));
   for(const i of pack.cells.i){
     if(!isLand(i))continue;
@@ -166,7 +163,7 @@ export function surveyWorld():WorldNation[]{
     // At very low development food can be subsistence rather than recorded market output.
     const food=has("food")||(s.rural||0)>0;
     const building=has("construction");
-    return {state:s,sites:a,facts:{id:s.i,frontier:a.frontier.length,empty:(s.cells??0)>=Math.max(10,towns(s.i).length*8)?a.empty.length:0,land:s.cells??0,expansion:expansionSize(s),roads:stateTrails(s.i).length,market:a.market.length,recruit:recruitmentOptions(s).length>0,develop:a.develop.length,rebels:a.rebels.length,cede:a.cede.length,prosperity:Accounts.ofState(s.i)?.prosperity??.4,stability:Stability.get(s.i)?.stability??.5,food,building}};
+    return {state:s,sites:a,facts:{id:s.i,frontier:a.frontier.length,empty:(s.cells??0)>=Math.max(10,towns(s.i).length*8)?a.empty.length:0,land:s.cells??0,expansion:expansionSize(s),roads:stateTrails(s.i).length,trails:routePairs(s.i).length,migration,market:a.market.length,recruit:recruitmentOptions(s).length>0,develop:a.develop.length,rebels:a.rebels.length,cede:a.cede.length,prosperity:Accounts.ofState(s.i)?.prosperity??.4,stability:Stability.get(s.i)?.stability??.5,food,building}};
   });
 }
 export function rerunEconomy():void{Pack.markChanged();Markets.expand();Production.regenerate();Pack.markChanged();}
@@ -209,7 +206,7 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
       if(n.gold< -250&&f.stability<.25&&roll<.37){
         const name=s.name;States.remove(s.i);log(name+" collapsed",[s.i]);continue;
       }
-      const border=a.frontier.filter(i=>canFound(s,i)).sort((x,y)=>scoreSite(y)-scoreSite(x));
+      const border=a.frontier.filter(i=>canFound(i)&&pack.cells.c[i].some(j=>landOwner(j)===s.i)).sort((x,y)=>scoreSite(y)-scoreSite(x));
       if(border.length&&roll<((s.cells??0)<10?.82:.48+f.prosperity*.20)){
         const cells=claimPreview(s,border[0],1+Math.floor(random(c)*expansionSize(s)));if(cells.length){States.setCells(s.i,cells);log(s.name+" expanded by "+cells.length+" cells",[s.i]);continue;}
       }
@@ -217,6 +214,7 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
         const i=a.empty.filter(i=>settlementSite(s.i,i)).sort((x,y)=>scoreSite(y)-scoreSite(x))[0];
         if(i!==undefined){const [x,y]=pack.cells.p[i],b=Burgs.add(x,y);log(s.name+" founded "+pack.burgs[b].name,[s.i]);continue;}
       }
+      if(f.trails&&roll<.76){const pair=routePairs(s.i)[0];if(pair){Routes.add(pair[0],pair[1],"trails");log(s.name+" built a trail between "+pack.burgs[pair[0]].name+" and "+pack.burgs[pair[1]].name,[s.i]);continue;}}
       if(f.building&&a.market.length&&roll<.77){
         const b=a.market.find(id=>!isMarket(id)&&pack.burgs[id]?.state===s.i&&!pack.burgs[id].removed);
         if(b!==undefined){Markets.addMarket(b);log(s.name+" opened a market",[s.i]);continue;}
@@ -237,7 +235,6 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
     const i=pick(c,candidates);
     if(i!==undefined)try{const id=foundNative(i);nation(c,id);log(pack.states[id].name+" emerged independently",[id]);}catch(e){console.warn("Autonomous founding skipped",e);}
   }
-  connectSettlements(log);
   States.collectStatistics();
   rerunEconomy();
   const rates=new Map<number,number>();

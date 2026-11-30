@@ -41,6 +41,9 @@ export function applyZoomExtent(): void {
 
 /** Set the map window on screen and re-fit everything drawn in screen space */
 export function setViewport(width: number, height: number): void {
+  // Optional reserved space for a host application toolbar, independent of graph dimensions.
+  const reserved = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--empires-header-height")) || 0;
+  if(reserved) height=Math.min(height, Math.max(1, window.innerHeight-reserved));
   setViewportSize(width, height);
   select("#map").attr("width", viewport.width).attr("height", viewport.height);
 

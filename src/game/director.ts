@@ -3,7 +3,7 @@ import { random, type Campaign, type DirectorState, type HistoricalTask, type Op
 export type Facts = {
   id: number; frontier: number; empty: number; market: number; recruit: boolean;
   develop: number; rebels: number; cede: number; prosperity: number; stability: number;
-  food: boolean; building: boolean; roads?: number; expansion?: number; land?: number;
+  food: boolean; building: boolean; roads?: number; trails?: number; migration?: boolean; expansion?: number; land?: number;
 };
 export function director(c: Campaign): DirectorState {
   return c.director ??= { mode:"director",last:0,seen:{},opportunity:null,completed:0 };
@@ -18,8 +18,8 @@ export function selectFeatured(c: Campaign, facts: Facts[]): Facts | undefined {
   const d=director(c);
   if(d.mode==="ruler")return facts.find(f=>f.id===d.ruler);
   const pool=facts.length>1?facts.filter(f=>f.id!==d.last):facts;
-  const f=weighted(c,pool.map(f=>({value:f,weight:1+Math.min(12,c.turn-(d.seen[f.id]??0))*0.4+(1-f.stability)*1.5+(f.frontier?0.7:0)})));
-  if(f){d.last=f.id;d.seen[f.id]=c.turn;}
+  const f=weighted(c,pool.map(f=>({value:f,weight:1+Math.min(12,c.turn-(d.seen[f.id]??0))*0.4+(1-f.stability)*1.5+(f.frontier?0.7:0)+(d.newborns?.includes(f.id)?8:0)})));
+  if(f){d.last=f.id;d.seen[f.id]=c.turn;d.newborns=d.newborns?.filter(id=>id!==f.id);}
   return f;
 }
 export function available(f: Facts, kind: TaskKind): boolean {
@@ -31,7 +31,8 @@ export function available(f: Facts, kind: TaskKind): boolean {
     case "develop":return f.develop>0;
     case "secede":return f.rebels>0;
     case "cede":return f.cede>0;
-    case "found":return f.frontier>0;
+    case "found":return f.migration??f.frontier>0;
+    case "trail":return (f.trails??0)>0;
     case "road":return (f.roads??0)>0&&f.building;
   }
 }
@@ -42,14 +43,15 @@ export function createOpportunity(c:Campaign,f:Facts):Opportunity {
   const add=(kind:TaskKind,title:string,description:string,min:number,max:number,weight:number,extras:TaskKind[])=>{
     if(available(f,kind))choices.push({title,description,major:task(kind,min,max),weight,extras});
   };
-  add("expand","Population boom","Families seek new land. Guide settlement of the frontier.",0,Math.min(18,Math.max(1,f.expansion??3)),f.food?(f.land??10)<10?12:5:2,["settle","road","develop"]);
-  add("settle","A growing people","Food production supports a new settlement. Choose its site.",0,1,4,["expand","road","market"]);
-  add("market","A commercial awakening","Construction goods and trade support a new market center.",0,1,4,["settle","road","develop"]);
+  add("expand","Population boom","Families seek new land. Guide settlement of the frontier.",0,Math.min(18,Math.max(1,f.expansion??3)),f.food?(f.land??10)<10?12:5:2,["settle","trail","develop"]);
+  add("settle","A growing people","Food production supports a new settlement. Choose its site.",0,1,4,["expand","trail","market"]);
+  add("market","A commercial awakening","Construction goods and trade support a new market center.",0,1,4,["trail","settle","develop"]);
   add("recruit","The call to arms","Available manpower and supplies allow a new regiment or reinforcements.",0,1,4,["develop","market"]);
   add("develop","An age of invention","Improve the development of a populated region.",0,1,3,["market","settle"]);
   add("secede","The seeds of rebellion","A settlement breaks with the ruling power. Choose which burg leads the revolt.",1,1,1+(1-f.stability)*5,[]);
   add("cede","A frontier defeat","Enemy forces demand concessions. Choose a border cell to surrender.",1,Math.min(3,f.cede),2,["develop"]);
-  add("found","A people on the move","A group establishes a new independent nation along the frontier.",0,1,2,["settle","develop"]);
+  add("found","A people on the move","An expedition seeks a new homeland. Found an independent kingdom on neutral land, near or far from its origin.",0,1,2,["settle","develop"]);
+  add("trail","Paths between peoples","Choose a route between two settlements. Add waypoints to shape its course.",0,1,5,["market","develop"]);
   add("road","The roads of commerce","Invest in upgrading an established trail to a road.",0,1,3,["market","develop"]);
   const chosen=weighted(c,choices.map(v=>({value:v,weight:v.weight})));
   if(!chosen)return {state:f.id,title:"A quiet year",description:"No major intervention is possible. Other civilizations continue their own history.",tasks:[]};

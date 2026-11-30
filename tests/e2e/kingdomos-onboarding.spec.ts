@@ -66,6 +66,9 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await page.mouse.click(settlement.x,settlement.y);
   await expect.poll(()=>page.evaluate(id=>pack.burgs.filter(b=>b?.i&&!b.removed&&b.state===id).length,state)).toBe(2);
   await expect(page.getByRole("button",{name:"Begin history",exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>pack.routes.length)).toBe(0);
+  await expect(page.getByRole("button",{name:"Draw a trail",exact:true})).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>document.getElementById("map")!.getBoundingClientRect().top>=document.querySelector(".ko-top")!.getBoundingClientRect().bottom-1)).toBe(true);
   await expect(page.getByText("Capital: Firsthold",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Focus capital"}).click();
   await page.getByRole("button",{name:"Begin history",exact:true}).click();
@@ -91,4 +94,6 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await expect(page.getByRole("button",{name:"Annual report"})).toBeEnabled();
   await expect.poll(()=>page.evaluate(id=>!!pack.burgs[id]&&!pack.burgs[id].removed,extra)).toBe(true);
   await expect(page.locator(".ko-guide")).toHaveCount(0);
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(()=>page.evaluate(()=>{const h=document.querySelector(".ko-top")!.getBoundingClientRect(),map=document.getElementById("map")!.getBoundingClientRect(),side=document.querySelector(".ko-side")!.getBoundingClientRect(),native=document.getElementById("optionsContainer")!.getBoundingClientRect();return h.bottom<=map.top+1&&h.bottom<=side.top+1&&h.bottom<=native.top+1&&map.bottom<=innerHeight+1;})).toBe(true);
 });
