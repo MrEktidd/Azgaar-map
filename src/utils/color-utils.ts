@@ -2,6 +2,7 @@ import {
   color,
   interpolate,
   interpolateRainbow,
+  lab,
   type RGBColor,
   range,
   scaleSequential,
@@ -32,9 +33,12 @@ export const requireColor = (value: unknown): string => {
   return hex;
 };
 
+/** A hatching fill: base pattern, optional HEX color and tile size in %, "url(#hatch3-c0392b-s150)" */
+export const HATCH_FILL = /^url\(#(hatch\d+)(?:-([\da-f]{6}))?(?:-s([5-9]\d|1\d\d|200))?\)$/;
+
 /** A HEX color or a hatching pattern reference, as the fill picker gives them */
 export const requireFill = (value: unknown): string =>
-  typeof value === "string" && /^url\(#hatch\d+(?:-[\da-f]{6})?\)$/.test(value) ? value : requireColor(value);
+  typeof value === "string" && HATCH_FILL.test(value) ? value : requireColor(value);
 
 /** Predefined set of 12 distinct pastel colors */
 export const C_12 = [
@@ -90,4 +94,10 @@ export const getMixedColor = (colorToMix: string, mix = 0.2, bright = 0.3): stri
   const c = colorToMix && colorToMix[0] === "#" ? colorToMix : getRandomColor(); // if provided color is not hex (e.g. harching), generate random one
   const mixedColor: RGBColor = color(interpolate(c, getRandomColor())(mix)) as RGBColor;
   return mixedColor.brighter(bright).formatHex();
+};
+
+/** How far apart two colours look: the CIE76 distance in Lab, about 2.3 a just noticeable difference */
+export const getColorDistance = (a: string, b: string): number => {
+  const [x, y] = [lab(a), lab(b)];
+  return Math.hypot(x.l - y.l, x.a - y.a, x.b - y.b);
 };

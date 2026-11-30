@@ -5,7 +5,6 @@ import { Labels } from "@/model/annotations/labels-generator";
 import { Goods } from "@/model/economy/goods-generator";
 import { Markets } from "@/model/economy/markets-generator";
 import { Routes } from "@/model/economy/routes-generator";
-import { Transports } from "@/model/economy/transports-generator";
 import { Pack } from "@/model/graph/pack-generator";
 import { Biomes } from "@/model/physical/biomes-generator";
 import { Features } from "@/model/physical/features-generator";
@@ -13,15 +12,21 @@ import { Rivers } from "@/model/physical/river-generator";
 import { Burgs } from "@/model/political/burgs-generator";
 import { Military } from "@/model/political/military-generator";
 import { Provinces } from "@/model/political/provinces-generator";
-import { States } from "@/model/political/states-generator";
+import { noFinance, States } from "@/model/political/states-generator";
 import { Zones } from "@/model/political/zones-generator";
 import { Cultures } from "@/model/society/cultures-generator";
 import { Names } from "@/model/society/names-generator";
 import { Religions } from "@/model/society/religions-generator";
+import { Events } from "@/model/story/events";
 import { Journeys } from "@/model/story/journeys/journeys-generator";
+import { Transports } from "@/model/story/journeys/transports-generator";
 import { Markers } from "@/model/story/markers-generator";
 import { Emblems } from "./political/emblems-generator";
 import { Lore } from "./story/lore";
+
+/** States as the model keeps them: each with its finances, zero but for the given ones */
+const withFinance = (states: any[]) =>
+  states.map(state => ({ ...state, economy: { ...noFinance(), ...state.economy } }));
 
 // each test calls the model method its row names
 const MODELS: Record<string, any> = {
@@ -55,9 +60,10 @@ beforeAll(async () => {
     import("./graph/pack-generator"),
     import("./annotations/labels-generator"),
     import("./story/journeys/journeys-generator"),
-    import("./economy/transports-generator"),
+    import("./story/journeys/transports-generator"),
     import("./economy/goods-generator"),
-    import("./economy/markets-generator")
+    import("./economy/markets-generator"),
+    import("./economy/trade")
   ]);
 });
 
@@ -65,6 +71,7 @@ beforeEach(() => {
   vi.stubGlobal("options", {
     map: {
       units: { population: { scale: 1000, urbanization: { rate: 2 } } },
+      lore: { calendar: { year: 1200, era: "Era", eraShort: "E" } },
       burgs: { groups: [{ name: "town" }, { name: "city" }, { name: "gone", removed: true }] }
     }
   });
@@ -79,7 +86,7 @@ describe("recolor", () => {
     ["Biomes", "biomes"],
     ["Zones", "zones"]
   ])("%s.recolor sets a HEX color and rejects anything else", (model, key) => {
-    vi.stubGlobal("pack", { [key]: [{ i: 0 }, { i: 1, color: "#000000" }, { i: 2, removed: true }] });
+    vi.stubGlobal("pack", { events: [], [key]: [{ i: 0 }, { i: 1, color: "#000000" }, { i: 2, removed: true }] });
     const owner = MODELS[model];
     owner.recolor(1, "#A1B2C3");
     expect(pack[key as "states"][1].color).toBe("#A1B2C3");
@@ -94,7 +101,10 @@ describe("recolor", () => {
 
 describe("Burgs", () => {
   beforeEach(() => {
-    vi.stubGlobal("pack", { burgs: [0, { i: 1, name: "Vel", group: "town", walls: 0 }, { i: 2, removed: true }] });
+    vi.stubGlobal("pack", {
+      events: [],
+      burgs: [0, { i: 1, name: "Vel", group: "town", walls: 0 }, { i: 2, removed: true }]
+    });
   });
 
   it("setPopulation takes people and stores population points", () => {
@@ -136,6 +146,7 @@ describe("Burgs", () => {
 describe("full names", () => {
   it("sets a state's and a province's full name", () => {
     vi.stubGlobal("pack", {
+      events: [],
       states: [{ i: 0 }, { i: 1, name: "Orwin" }],
       provinces: [{ i: 0 }, { i: 1, name: "Vel" }]
     });
@@ -150,6 +161,7 @@ describe("full names", () => {
 describe("state forms", () => {
   it("sets the government with a listed form name and keeps it for a custom one", () => {
     vi.stubGlobal("pack", {
+      events: [],
       states: [{ i: 0 }, { i: 1, name: "Orwin", form: "Monarchy", formName: "Kingdom", fullName: "Kingdom of Orwin" }]
     });
     States.setForm(1, "Free City");
@@ -168,6 +180,7 @@ describe("state forms", () => {
 describe("population", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       states: [{ i: 0 }, { i: 1 }],
       burgs: [0, { i: 1, cell: 1, state: 1, population: 1 }, { i: 2, cell: 2, state: 1, population: 3 }],
       cells: {
@@ -200,14 +213,14 @@ describe("population", () => {
 
 describe("Cultures and Religions", () => {
   it("setType accepts culture types only", () => {
-    vi.stubGlobal("pack", { cultures: [{ i: 0 }, { i: 1, type: "Generic" }] });
+    vi.stubGlobal("pack", { events: [], cultures: [{ i: 0 }, { i: 1, type: "Generic" }] });
     Cultures.setType(1, "Highland");
     expect(pack.cultures[1].type).toBe("Highland");
     expect(() => Cultures.setType(1, "Elvish")).toThrow("The type must be one of");
   });
 
   it("setDeity sets and clears the deity", () => {
-    vi.stubGlobal("pack", { religions: [{ i: 0 }, { i: 1, deity: "Old One" }] });
+    vi.stubGlobal("pack", { events: [], religions: [{ i: 0 }, { i: 1, deity: "Old One" }] });
     Religions.setDeity(1, " Sun Father ");
     expect(pack.religions[1].deity).toBe("Sun Father");
     Religions.setDeity(1, "");
@@ -217,18 +230,21 @@ describe("Cultures and Religions", () => {
 
 describe("Biomes", () => {
   it("renames and sets habitability", () => {
-    vi.stubGlobal("pack", { biomes: [{ i: 0, name: "Marine", habitability: 0 }] });
+    vi.stubGlobal("pack", { events: [], biomes: [{ i: 0, name: "Marine", habitability: 0 }] });
     Biomes.rename(0, "Deep sea");
     Biomes.setHabitability(0, 40);
     expect(pack.biomes[0]).toMatchObject({ name: "Deep sea", habitability: 40 });
     expect(() => Biomes.setHabitability(0, -5)).toThrow("non-negative");
+    Biomes.setDevelopment(0, -6);
+    expect(pack.biomes[0].development).toBe(-6);
+    expect(() => Biomes.setDevelopment(0, 51)).toThrow("from -50 to 50");
     expect(() => Biomes.rename(3, "X")).toThrow("Biome 3 does not exist");
   });
 });
 
 describe("Zones", () => {
   it("renames, retypes and hides by zone id", () => {
-    vi.stubGlobal("pack", { zones: [{ i: 4, name: "Old", type: "Invasion", color: "#000" }] });
+    vi.stubGlobal("pack", { events: [], zones: [{ i: 4, name: "Old", type: "Invasion", color: "#000" }] });
     Zones.rename(4, "The Long War");
     Zones.setType(4, "War");
     Zones.setHidden(4, true);
@@ -241,7 +257,7 @@ describe("Zones", () => {
 
 describe("Routes and Features", () => {
   it("rename by id and reject missing ones", () => {
-    vi.stubGlobal("pack", { routes: [{ i: 3, group: "roads" }], features: [{}, { i: 1, name: "Old" }] });
+    vi.stubGlobal("pack", { events: [], routes: [{ i: 3, group: "roads" }], features: [{}, { i: 1, name: "Old" }] });
     Routes.rename(3, "King's Road");
     Features.rename(1, "Isle of Varn");
     expect(pack.routes[0].name).toBe("King's Road");
@@ -253,7 +269,7 @@ describe("Routes and Features", () => {
 
 describe("Markers", () => {
   it("sets icon, type and visibility", () => {
-    vi.stubGlobal("pack", { markers: [{ i: 2, icon: "glyph-2753", type: "unknown" }] });
+    vi.stubGlobal("pack", { events: [], markers: [{ i: 2, icon: "glyph-2753", type: "unknown" }] });
     Markers.setIcon(2, "🌋");
     Markers.setType(2, "volcano");
     Markers.setHidden(2, true);
@@ -270,6 +286,7 @@ describe("Markers", () => {
 describe("Burgs: capital, move, remove", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       burgs: [
         0,
         { i: 1, name: "Vel", cell: 1, state: 1, capital: 1 },
@@ -283,6 +300,9 @@ describe("Burgs: capital, move, remove", () => {
         state: [0, 1, 1, 0, 0],
         province: [0, 1, 1, 1, 0],
         h: [10, 30, 30, 30, 30],
+        development: [0, 0, 0, 0, 0],
+        pop: [0, 0, 0, 0, 0],
+        c: [[], [], [], [], []],
         f: [0, 1, 1, 1, 1]
       }
     });
@@ -298,19 +318,27 @@ describe("Burgs: capital, move, remove", () => {
     expect(() => Burgs.setCapital(2)).toThrow("neutral lands");
   });
 
-  it("remove refuses capitals and clears the province capital", () => {
+  it("remove refuses capitals and clears the province capital and the burg's deals", () => {
+    pack.deals = [
+      [1, 1, 1, 0, 5, 2, 0, 0, 0],
+      [2, 1, 1, 0, 5, 2, 0, 0, 0]
+    ];
     expect(() => Burgs.remove(1)).toThrow("is a capital");
     Burgs.remove(2);
     expect(pack.burgs[2].removed).toBe(true);
     expect(pack.cells.burg[2]).toBe(0);
     expect(pack.provinces[1].burg).toBe(0);
+    expect(pack.deals.map(([burg]) => burg)).toEqual([1]);
   });
 
   it("move takes a free land cell and keeps a capital in its state and province", () => {
     vi.spyOn(Pack, "requireCell").mockImplementation((x: unknown) => x as number);
     const portWater = vi.spyOn(Burgs, "getPortWater").mockReturnValue(0);
+    const connect = vi.spyOn(Routes, "connect").mockReturnValue(undefined);
+    pack.cells.routes = {};
     pack.burgs[2].port = 7;
     Burgs.move(2, 3, 5);
+    expect(connect).toHaveBeenCalledWith(3); // off the network it could not trade
     expect(pack.burgs[2]).toMatchObject({ cell: 3, state: 0, x: 3, y: 5, port: 0 });
     expect(pack.provinces[1].center).toBe(3);
     expect(portWater).toHaveBeenCalledWith(3);
@@ -325,11 +353,12 @@ describe("Burgs: capital, move, remove", () => {
 describe("States", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
-      states: [
+      events: [],
+      states: withFinance([
         { i: 0, diplomacy: [] },
         { i: 1, name: "Orwin", diplomacy: ["x", "x", "Neutral"], provinces: [1], military: [{ i: 0, name: "1st" }] },
         { i: 2, name: "Kahor", diplomacy: ["x", "Neutral", "x"], provinces: [], military: [{ i: 0, name: "Guard" }] }
-      ],
+      ]),
       provinces: [{ i: 0 }, { i: 1, state: 1 }],
       burgs: [0, { i: 1, state: 1, capital: 1 }, { i: 2, state: 2, capital: 1 }],
       cells: { state: [0, 1, 1, 2], province: [0, 1, 0, 0] }
@@ -339,17 +368,35 @@ describe("States", () => {
       vi.spyOn(States, method).mockImplementation(() => {});
   });
 
-  it("setRelation sets both sides and records the change", () => {
+  it("setRelation sets both sides and begins the vassalage", () => {
     States.setRelation(2, 1, "Vassal");
     expect(pack.states[2].diplomacy![1]).toBe("Vassal");
     expect(pack.states[1].diplomacy![2]).toBe("Suzerain");
-    expect(States.getChronicle().at(-1)).toEqual(["Vassalization", "Kahor became a vassal of Orwin"]);
+    expect(pack.events).toMatchObject([{ type: "vassalage", suzerain: 1, vassal: 2, start: "1200", auto: true }]);
     expect(() => States.setRelation(1, 2, "Besties")).toThrow("The relation must be one of");
     expect(() => States.setRelation(1, 1, "Ally")).toThrow("two different states");
   });
 
   it("remove leaves neutral lands and burgs and removes provinces", () => {
+    pack.events = [
+      {
+        i: 0,
+        type: "battle",
+        name: "B",
+        start: "1",
+        end: "1",
+        attackers: [1],
+        defenders: [2],
+        winner: null,
+        status: ["", ""],
+        cell: 0,
+        x: 0,
+        y: 0,
+        regiments: [{ state: 1, i: 0 }]
+      }
+    ];
     States.remove(1);
+    expect(pack.events[0]).not.toHaveProperty("regiments");
     expect(pack.states[1]).toEqual({ i: 1, removed: true });
     expect(pack.provinces[1].removed).toBe(true);
     expect([...pack.cells.state]).toEqual([0, 0, 0, 2]);
@@ -358,7 +405,29 @@ describe("States", () => {
   });
 
   it("merge hands lands, burgs, provinces and regiments to the ruling state", () => {
+    pack.events = [
+      {
+        i: 0,
+        type: "battle",
+        name: "B",
+        start: "1",
+        end: "1",
+        attackers: [1],
+        defenders: [2],
+        winner: null,
+        status: ["", ""],
+        cell: 0,
+        x: 0,
+        y: 0,
+        regiments: [
+          { state: 1, i: 0 },
+          { state: 2, i: 0 }
+        ]
+      }
+    ];
     States.merge(2, [1]);
+    expect(Events.list({ type: "battle", regiment: { state: 2, i: 1 } }).map(({ i }) => i)).toEqual([0]); // the merged regiment's new id
+    expect(Events.list({ type: "battle", regiment: { state: 1, i: 0 } })).toEqual([]);
     expect(pack.states[1].removed).toBe(true);
     expect([...pack.cells.state]).toEqual([0, 2, 2, 2]);
     expect(pack.burgs[1]).toMatchObject({ state: 2, capital: 0 });
@@ -374,6 +443,7 @@ describe("States", () => {
 describe("Provinces", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       states: [{ i: 0 }, { i: 1, capital: 1, provinces: [1] }, { i: 2, capital: 2, provinces: [] }],
       provinces: [{ i: 0 }, { i: 1, state: 1, name: "Vel", formName: "County", burg: 0, center: 1 }],
       burgs: [0, { i: 1, cell: 2, state: 1 }, { i: 2, cell: 3, state: 2 }, { i: 3, cell: 1, state: 1 }],
@@ -409,6 +479,7 @@ describe("Provinces", () => {
 describe("Cultures and Religions removal", () => {
   it("frees cells, burgs, states, religions and origins", () => {
     vi.stubGlobal("pack", {
+      events: [],
       cultures: [{ i: 0 }, { i: 1 }, { i: 2, origins: [1] }],
       religions: [{ i: 0 }, { i: 1, culture: 1 }, { i: 2, culture: 1, origins: [1, 0] }],
       burgs: [0, { i: 1, culture: 1 }],
@@ -427,12 +498,16 @@ describe("Cultures and Religions removal", () => {
     expect(() => Religions.setType(2, "Pantheon")).toThrow("The type must be one of");
     expect(() => Religions.setExpansion(2, "world")).toThrow("The expansion must be one of");
     expect(() => Cultures.setExpansionism(2, 100)).toThrow("from 0 to 99");
+    Cultures.setDevelopment(2, 40);
+    expect(pack.cultures[2].development).toBe(40);
+    expect(() => Cultures.setDevelopment(2, 0)).toThrow("from 1 to 100");
   });
 });
 
 describe("Zones, Markers, Routes, labels and regiments", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       cells: { i: [0, 1, 2], routes: { 0: { 1: 5 }, 1: { 0: 5 } } },
       zones: [{ i: 0, name: "War", type: "Invasion", cells: [0] }],
       markers: [{ i: 0, name: "Pit", type: "caves", icon: "🦇", cell: 0 }],
@@ -519,7 +594,7 @@ describe("Zones, Markers, Routes, labels and regiments", () => {
     expect(() => Routes.setGroup(5, "canals")).toThrow("The group must be one of: roads, trails");
     Routes.remove(5);
     expect(pack.routes).toEqual([]);
-    expect(pack.cells.routes).toEqual({ 0: {}, 1: {} });
+    expect(pack.cells.routes).toEqual({});
   });
 
   it("renames and removes added labels and regiments", () => {
@@ -538,6 +613,7 @@ describe("Zones, Markers, Routes, labels and regiments", () => {
 describe("founding at a map point", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       cells: {
         h: [10, 30, 30],
         state: [0, 1, 1],
@@ -597,8 +673,9 @@ describe("founding at a map point", () => {
 describe("locks, treasuries and links", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       burgs: [0, { i: 1, name: "Vel" }],
-      states: [{ i: 0 }, { i: 1, salesTax: 0, pollTax: 0, treasury: 0 }],
+      states: withFinance([{ i: 0 }, { i: 1 }]),
       provinces: [{ i: 0 }, { i: 1 }],
       cultures: [{ i: 0 }, { i: 1 }],
       religions: [{ i: 0 }, { i: 1 }],
@@ -626,14 +703,31 @@ describe("locks, treasuries and links", () => {
     expect("lock" in entity()).toBe(false);
   });
 
-  it("sets treasuries, taxes and preview links within their bounds", () => {
-    Burgs.setTreasury(1, 12.345);
-    expect(pack.burgs[1].treasury).toBe(12.35);
+  it("sets adjustments, taxes and preview links within their bounds", () => {
+    Burgs.setAdjustments(1, [{ name: " Debts ", value: -12.346 }]);
+    expect(pack.burgs[1].adjustments).toEqual([{ name: "Debts", value: -12.35 }]);
+    expect(() => Burgs.setAdjustments(1, [{ name: "Rents", value: Number.NaN }])).toThrow("must be a number");
     States.setTaxes(1, 0.2, 1.5);
-    States.setTreasury(1, 900);
-    expect(pack.states[1]).toMatchObject({ salesTax: 0.2, pollTax: 1.5, treasury: 900 });
+    States.setAdjustments(1, [
+      { name: "Tribute", value: 40 },
+      { name: "Loans", value: -12.346 }
+    ]);
+    expect(pack.states[1].economy).toMatchObject({
+      salesTax: 0.2,
+      pollTax: 1.5,
+      adjustments: [
+        { name: "Tribute", value: 40 },
+        { name: "Loans", value: -12.35 }
+      ]
+    });
     expect(() => States.setTaxes(1, 2, 0)).toThrow("from 0 to 1");
-    expect(() => States.setTreasury(0, 1)).toThrow("Neutral lands");
+    States.setMarketFee(1, 12.345);
+    expect(pack.states[1].economy.marketFee).toBe(12);
+    expect(() => States.setMarketFee(1, -1)).toThrow("non-negative");
+    States.setCorruption(1, 33.4);
+    expect(pack.states[1].economy.budget.corruption).toBe(33);
+    expect(() => States.setCorruption(1, 101)).toThrow("from 0 to 100");
+    expect(() => States.setAdjustments(0, [])).toThrow("Neutral lands");
     Burgs.setLink(1, "https://example.com/map.png");
     expect(pack.burgs[1].link).toBe("https://example.com/map.png");
     expect(() => Burgs.setLink(1, "javascript:alert(1)")).toThrow("http(s) URL");
@@ -645,11 +739,12 @@ describe("locks, treasuries and links", () => {
 describe("States: chronicle, painting and merging as provinces", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
-      states: [
+      events: [],
+      states: withFinance([
         { i: 0, diplomacy: [["Old war", "It ended"]] },
         { i: 1, name: "Orwin", center: 1, capital: 1, color: "#aa0000", provinces: [1], military: [] },
         { i: 2, name: "Kahor", center: 3, capital: 2, color: "#0000aa", formName: "Duchy", provinces: [], military: [] }
-      ],
+      ]),
       provinces: [{ i: 0 }, { i: 1, state: 1, center: 1, name: "Vel" }],
       burgs: [0, { i: 1, cell: 1, state: 1, capital: 1 }, { i: 2, cell: 3, state: 2, capital: 1 }],
       cells: {
@@ -666,17 +761,6 @@ describe("States: chronicle, painting and merging as provinces", () => {
     for (const method of ["findNeighbors", "collectStatistics", "getPoles"] as const)
       vi.spyOn(States, method).mockImplementation(() => {});
     vi.spyOn(Provinces, "getPoles").mockImplementation(() => {});
-  });
-
-  it("edits chronicle entries as escaped text", () => {
-    States.setChronicleEntry(1, ["Peace", "<b>Orwin</b> & Kahor"]);
-    expect(States.getChronicle()[1]).toEqual(["Peace", "&lt;b&gt;Orwin&lt;/b&gt; &amp; Kahor"]);
-    States.setChronicleEntry(0, []);
-    expect(States.getChronicle()).toHaveLength(1);
-    expect(() => States.setChronicleEntry(5, ["x"])).toThrow("does not exist");
-    States.setChronicleEntry(-1, ["Treaty"]);
-    expect(States.getChronicle().at(-1)).toEqual(["Treaty"]);
-    expect(States.getChronicle()).toHaveLength(2);
   });
 
   it("gives cells to a state with their burgs and province, never another state's center", () => {
@@ -707,6 +791,7 @@ describe("States: chronicle, painting and merging as provinces", () => {
 describe("Provinces: merge and painting", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       states: [{ i: 0 }, { i: 1, provinces: [1, 2] }, { i: 2, provinces: [3] }],
       provinces: [
         { i: 0 },
@@ -740,6 +825,7 @@ describe("Provinces: merge and painting", () => {
 describe("Cultures and Religions: origins, codes, centers, cells and shields", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       cultures: [{ i: 0 }, { i: 1, origins: [0] }, { i: 2, origins: [1] }, { i: 3, origins: [2], center: 3 }],
       religions: [{ i: 0 }, { i: 1, origins: [0] }, { i: 2, origins: [1] }],
       states: [{ i: 0 }, { i: 1, culture: 1, coa: { t1: "or", shield: "heater" } }],
@@ -788,6 +874,7 @@ describe("Lore", () => {
   it("renames the map and sets its calendar and description", () => {
     const lore = { name: "Old", description: "", calendar: { year: 1, era: "Old Era", eraShort: "OE" } };
     vi.stubGlobal("options", { map: { lore } });
+    vi.stubGlobal("pack", { events: [], states: [{ i: 0 }] });
     Lore.rename(" Saltmarsh ");
     Lore.setYear(1204.4);
     Lore.setEra("Age of Ash", "AA");
@@ -802,11 +889,22 @@ describe("Lore", () => {
     expect(() => Lore.rename(" ")).toThrow("must not be empty");
     expect(() => Lore.setYear(Number.NaN)).toThrow("The year must be a number");
   });
+
+  it("moves the history with the year, keeping months and days", () => {
+    const war = { i: 0, type: "war", name: "War", start: "1195-03-14", attackers: [1], defenders: [2] };
+    const old = { i: 1, type: "war", name: "Old", start: "-5", end: "10", attackers: [1], defenders: [] };
+    vi.stubGlobal("options", { map: { lore: { calendar: { year: 1200 } } } });
+    vi.stubGlobal("pack", { states: [{ i: 0 }], events: [old, war] });
+    Lore.setYear(1500);
+    expect(war.start).toBe("1495-03-14");
+    expect(old).toMatchObject({ start: "295", end: "310" });
+  });
 });
 
 describe("Biomes and Features", () => {
   it("paints land cells with a living biome", () => {
     vi.stubGlobal("pack", {
+      events: [],
       biomes: [{ i: 0 }, { i: 1 }, { i: 2, removed: true }],
       cells: { i: [0, 1, 2], h: Uint8Array.from([10, 30, 30]), biome: Uint8Array.from([0, 1, 0]) }
     });
@@ -819,6 +917,7 @@ describe("Biomes and Features", () => {
 
   it("adds custom biomes and removes only unused custom ones", () => {
     vi.stubGlobal("pack", {
+      events: [],
       biomes: Array.from({ length: 13 }, (_, i) => ({ i, name: `B${i}` })),
       cells: { biome: Uint8Array.from([1, 12]) }
     });
@@ -834,6 +933,7 @@ describe("Biomes and Features", () => {
 
   it("sets subtypes within the type, lake groups and own coastlines", () => {
     vi.stubGlobal("pack", {
+      events: [],
       features: [0, { i: 1, type: "lake", subtype: "freshwater" }, { i: 2, type: "island", subtype: "lake_island" }]
     });
     vi.stubGlobal("styles", { lakes: { groups: { freshwater: {}, salt: {} } } });
@@ -856,6 +956,7 @@ describe("Biomes and Features", () => {
 describe("Rivers and Routes", () => {
   it("sets a mainstem without loops and a width", () => {
     vi.stubGlobal("pack", {
+      events: [],
       rivers: [
         { i: 1, parent: 0, basin: 1, cells: [] },
         { i: 2, parent: 1, basin: 1, cells: [] },
@@ -872,7 +973,7 @@ describe("Rivers and Routes", () => {
   });
 
   it("creates, splits and joins routes with their cell links", () => {
-    vi.stubGlobal("pack", { routes: [], cells: { f: [1, 1, 1, 1], routes: {} } });
+    vi.stubGlobal("pack", { events: [], routes: [], cells: { f: [1, 1, 1, 1], routes: {} } });
     vi.stubGlobal("styles", { routes: { groups: { roads: {} } } });
     vi.spyOn(Pack, "requireCell").mockImplementation((x: unknown) => x as number);
     const id = Routes.create(
@@ -901,6 +1002,7 @@ describe("Rivers and Routes", () => {
 describe("Markers and Labels", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       markers: [{ i: 0, x: 1, y: 1, cell: 0 }],
       states: [{ i: 0 }, { i: 1, label: { dx: 5 } }],
       provinces: [],
@@ -950,6 +1052,7 @@ describe("Markers and Labels", () => {
 describe("Military", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       states: [
         { i: 0 },
         { i: 1, military: [{ i: 0, u: { infantry: 5, archers: 3 }, a: 8, x: 10, y: 10, n: 0 }] },
@@ -960,6 +1063,7 @@ describe("Military", () => {
     vi.stubGlobal("options", {
       map: {
         military: { units: [{ name: "infantry" }, { name: "archers" }] },
+        units: { population: { scale: 1 } },
         graph: { width: 100, height: 100 },
         lore: { calendar: { year: 1200, eraShort: "AE" } }
       }
@@ -973,7 +1077,7 @@ describe("Military", () => {
     pack.states[1].alert = 2;
     Military.setAlert(1, 1);
     expect(pack.states[1].alert).toBe(1);
-    expect(pack.states[1].military![0]).toMatchObject({ u: { infantry: 3, archers: 2 }, a: 5 });
+    expect(pack.states[1].military![0]).toMatchObject({ u: { infantry: 2.5, archers: 1.5 }, a: 4 });
     expect(() => Military.setAlert(1, -1)).toThrow("non-negative");
     expect(() => Military.setAlert(0, 1)).toThrow("State 0 does not exist");
   });
@@ -1003,6 +1107,38 @@ describe("Military", () => {
     expect(() => Military.rotate(1, id, 270)).toThrow("from -180 to 180");
   });
 
+  it("keeps a regiment's battles on the battle: attached they follow it, disbanded they are dropped", () => {
+    vi.spyOn(Pack, "requireCell").mockReturnValue(0);
+    const battle = (i: number, regiments: { state: number; i: number }[]) =>
+      ({
+        i,
+        type: "battle",
+        name: "B",
+        start: "1",
+        end: "1",
+        attackers: [1],
+        defenders: [2],
+        regiments
+      }) as never;
+    pack.events = [
+      battle(0, [
+        { state: 1, i: 0 },
+        { state: 2, i: 0 }
+      ]),
+      battle(1, [{ state: 1, i: 0 }])
+    ];
+    Military.attach(1, 0, 2, 0);
+    expect(pack.events.map(event => (event as { regiments?: unknown }).regiments)).toEqual([
+      [{ state: 2, i: 0 }],
+      [{ state: 2, i: 0 }]
+    ]);
+    expect(Events.list({ type: "battle", regiment: { state: 2, i: 0 } })).toHaveLength(2);
+    Military.remove(2, 0);
+    expect(pack.events.every(event => !("regiments" in event))).toBe(true);
+    const reused = Military.add(2, 5, 6); // the id given again
+    expect(Events.list({ type: "battle", regiment: { state: 2, i: reused } })).toEqual([]);
+  });
+
   it("keeps the attached regiment's note in the target's", () => {
     pack.states[1].military![0].name = "First";
     pack.states[1].military![0].note = "Formed in 1100 AE.";
@@ -1017,6 +1153,7 @@ describe("Military", () => {
 describe("Emblems", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       states: [{ i: 0 }, { i: 1, coa: { t1: "or", shield: "heater", size: 2, x: 5, y: 6 } }],
       provinces: [{ i: 0 }],
       burgs: [0]
@@ -1049,6 +1186,7 @@ describe("Emblems", () => {
 describe("Journeys", () => {
   beforeEach(() => {
     vi.stubGlobal("pack", {
+      events: [],
       journeys: [
         {
           i: 0,
@@ -1090,25 +1228,25 @@ describe("Journeys", () => {
 
 describe("Goods and Markets", () => {
   beforeEach(() => {
-    vi.stubGlobal("pack", {
-      goods: [
-        { i: 1, name: "Salt", tags: [], value: 2, unit: "", icon: "🧂", color: "#ffffff" },
-        { i: 2, name: "Fish", tags: [], value: 1, unit: "", icon: "🐟", color: "#0000ff" }
-      ],
-      markets: [{ i: 1, centerBurgId: 1, color: "#000000", goods: {} }]
-    });
+    options.map.goods = [
+      { i: 1, name: "Salt", tags: [], value: 2, unit: "", icon: "🧂", color: "#ffffff" },
+      { i: 2, name: "Fish", tags: [], value: 1, unit: "", icon: "🐟", color: "#0000ff" }
+    ] as never;
+    vi.stubGlobal("pack", { events: [], markets: [{ i: 1, centerBurgId: 1, color: "#000000", goods: {} }] });
   });
 
   it("edits goods and their production rules, never their distribution code", () => {
     Goods.rename(1, "Rock salt");
     Goods.setPrice(1, 3);
+    Goods.setCarriage(1, 0.3);
     Goods.setTags(1, ["Food", " food", "trade"]);
-    Goods.setProduction(1, { chance: 20, recipes: [{ 2: 1 }], multipliers: { cultureType: { Naval: 2 } } });
-    expect(pack.goods[0]).toMatchObject({
+    Goods.setProduction(1, { deposits: [1, 2.5], recipes: [{ 2: 1 }], multipliers: { cultureType: { Naval: 2 } } });
+    expect(options.map.goods[0]).toMatchObject({
       name: "Rock salt",
       value: 3,
+      carriage: 0.3,
       tags: ["food", "trade"],
-      chance: 20,
+      deposits: [1, 2.5],
       recipes: [{ 2: 1 }],
       multipliers: { cultureType: { Naval: 2 } }
     });
@@ -1116,8 +1254,16 @@ describe("Goods and Markets", () => {
       "Unknown production rule distribution"
     );
     expect(() => Goods.setProduction(1, { recipes: [{ 9: 1 }] })).toThrow("unknown 9");
+    expect(() => Goods.setProduction(1, { deposits: [3, 1] })).toThrow("must not exceed");
+    expect(() => Goods.setProduction(1, { clustering: 1.5 })).toThrow("from 0 to 1");
+    expect(() => Goods.setCarriage(1, -1)).toThrow("non-negative");
+    Goods.setDevelopment(1, 18);
+    expect(options.map.goods[0].development).toBe(18);
+    Goods.setDevelopment(1, 0);
+    expect("development" in options.map.goods[0] && options.map.goods[0].development !== undefined).toBe(false);
+    expect(() => Goods.setDevelopment(1, 101)).toThrow("0 to 100");
     Goods.setProduction(1, { recipes: null });
-    expect("recipes" in pack.goods[0]).toBe(false);
+    expect("recipes" in options.map.goods[0]).toBe(false);
   });
 
   it("renames markets, empty taking the burg's name again", () => {

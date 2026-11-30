@@ -1,17 +1,13 @@
 import { interpolateString, select, sum } from "d3";
 import { Controllers } from "@/controllers";
-import { Icons } from "@/model/icons";
-import { Options } from "@/model/options/options-model";
 import { Military } from "@/model/political/military-generator";
 import type { State } from "@/model/political/states-generator";
 import { drawRegiment } from "@/renderers/draw-military";
 import { Layers } from "@/renderers/layers";
 import { Csv } from "@/services/io/csv";
-import type { MilitaryUnit } from "@/types/military";
+import { App } from "@/ui/app-commands";
 import { Dialog } from "@/ui/dialog/dialog";
-
 import { applyLineHighlighting } from "@/ui/dialog/highlighting";
-import { type LimitationItem, limitationTip, pickLimitation } from "@/ui/dialog/limitation-picker";
 import { bindColumnSorting, sortDataByColumns } from "@/ui/dialog/sorting";
 import {
   type EditorColumn,
@@ -21,12 +17,13 @@ import {
   renderEditorPagination,
   type TableView
 } from "@/ui/dialog/table";
-import { tip } from "@/ui/tooltips";
+import { EconomyTerms } from "@/ui/economy-view";
 import { wiki } from "@/utils/common-utils";
 import { sentences, t } from "@/utils/i18n";
-import { ensureEl } from "@/utils/node-utils";
+import { ensureEl, findEl } from "@/utils/node-utils";
 import { rn, si } from "@/utils/number-utils";
-import { capitalize, escapeHtml, sanitizeId } from "@/utils/string-utils";
+import { capitalize } from "@/utils/string-utils";
+import { openMilitaryUnitsEditor } from "./military-units-editor";
 
 const dialogId = "militaryOverview" as const;
 const position = { my: "right top", at: "right-10 top+10", of: "svg" };
@@ -34,13 +31,17 @@ type MilitaryRow = {
   state: State;
   forces: Record<string, number>;
   total: number;
+  power: number;
   population: number;
   rate: number;
   alert: number;
+  upkeep: number;
 };
+
 let columns: EditorColumn<MilitaryRow>[] = [];
 
 const militaryTable = initEditorTable<MilitaryRow>({
+  dialogId,
   getData: getMilitaryData,
   onUpdate: renderMilitaryPage
 });
@@ -115,9 +116,9 @@ function renderDialog(): void {
 
   ensureEl("militaryOverviewRefresh").addEventListener("click", refreshMilitaryOverview);
   ensureEl("militaryPercentage").addEventListener("click", togglePercentageMode);
-  ensureEl("militaryOptionsButton").addEventListener("click", militaryCustomize);
+  ensureEl("militaryOptionsButton").addEventListener("click", () => openMilitaryUnitsEditor(rebuildMilitaryColumns));
   ensureEl("militaryRegimentsList").addEventListener("click", () => openRegimentsOverview(-1));
-  ensureEl("militaryOverviewRecalculate").addEventListener("click", militaryRecalculate);
+  ensureEl("militaryOverviewRecalculate").addEventListener("click", () => App.openMilitaryRegeneration());
   ensureEl("militaryExport").addEventListener("click", downloadMilitaryData);
   ensureEl("militaryWiki").addEventListener("click", () => wiki("Military-Forces"));
 
@@ -180,6 +181,7 @@ function getMilitaryColumns(): EditorColumn<MilitaryRow>[] {
       key: "rate",
       label: t("Rate"),
       width: "5em",
+      hidden: true,
       sortBy: row => row.rate,
       tip: sentences(
         t("Military personnel rate (% of state population)"),
@@ -191,10 +193,29 @@ function getMilitaryColumns(): EditorColumn<MilitaryRow>[] {
       key: "alert",
       label: t("War Alert"),
       width: "5.5em",
+      mobileHidden: true,
       sortBy: row => row.alert,
       tip: sentences(
         t("War Alert"),
         t("Modifier to military forces number, depends on political situation"),
+        t("Click to sort")
+      )
+    },
+    {
+      key: "upkeep",
+      label: t("Upkeep"),
+      width: "5em",
+      hidden: true,
+      sortBy: row => row.upkeep,
+      tip: sentences(EconomyTerms.upkeep(), t("Click to sort"))
+    },
+    {
+      key: "power",
+      label: t("Power"),
+      width: "5em",
+      sortBy: row => row.power,
+      tip: sentences(
+        t("Military power as the forces fight: units number multiplied by unit power and by upkeep"),
         t("Click to sort")
       )
     },
@@ -212,6 +233,7 @@ function bindMilitaryColumns(): void {
 }
 
 function rebuildMilitaryColumns(): void {
+  if (!findEl(dialogId)) return; // the units editor outlives the overview
   columns = getMilitaryColumns();
   ensureEl(`${dialogId}Header`).outerHTML = renderEditorHeader({ dialogId, columns });
   bindMilitaryColumns();
@@ -228,18 +250,18 @@ function getMilitaryData(): MilitaryRow[] {
           (state.military || []).reduce((total, regiment) => total + (regiment.u[unit.name] || 0), 0)
         ])
       );
-      const population = rn(
-        ((state.rural || 0) + (state.urban || 0) * options.map.units.population.urbanization.rate) *
-          options.map.units.population.scale
-      );
+      const points = (state.rural || 0) + (state.urban || 0) * options.map.units.population.urbanization.rate;
+      const population = rn(points * options.map.units.population.scale);
       const total = options.map.military.units.reduce((sum, unit) => sum + (forces[unit.name] || 0) * unit.crew, 0);
       return {
         state,
         forces,
         total,
+        power: Military.getPower(state.i),
         population,
-        rate: population ? (total / population) * 100 : 0,
-        alert: state.alert ?? 0
+        rate: points ? (total / points) * 100 : 0,
+        alert: state.alert ?? 0,
+        upkeep: Military.getUpkeep(state.i)
       };
     });
   return sortDataByColumns(dialogId, rows, columns);
@@ -255,12 +277,13 @@ function renderMilitaryPage(view: TableView<MilitaryRow>): void {
   const totals = view.all.reduce(
     (result, row) => {
       result.total += row.total;
+      result.power += row.power;
       result.population += row.population;
       for (const unit of options.map.military.units)
         result.units[unit.name] = (result.units[unit.name] || 0) + row.forces[unit.name];
       return result;
     },
-    { total: 0, population: 0, units: {} as Record<string, number> }
+    { total: 0, power: 0, population: 0, units: {} as Record<string, number> }
   );
   const percent = (value: number, total: number) => `${rn(total ? (value / total) * 100 : 0)}%`;
   const lines = view.rows
@@ -268,17 +291,19 @@ function renderMilitaryPage(view: TableView<MilitaryRow>): void {
       const unitCells = options.map.military.units
         .map(unit => {
           const value = row.forces[unit.name] || 0;
-          return `<div data-col="${`unit:${unit.name}`}" data-tip="${t("{{unit}} units number", { unit: unit.name })}">${percentage ? percent(value, totals.units[unit.name] || 0) : value}</div>`;
+          return `<div data-col="${`unit:${unit.name}`}" data-tip="${t("{{unit}} units number", { unit: unit.name })}">${percentage ? percent(value, totals.units[unit.name] || 0) : Military.getTroops(value)}</div>`;
         })
         .join("");
       return /* html */ `<div class="states" data-id="${row.state.i}">
         <fill-box data-col="color" data-tip="${row.state.fullName}" fill="${row.state.color}" disabled></fill-box>
         <input data-col="state" data-tip="${row.state.fullName}" value="${row.state.name}" readonly />
         ${unitCells}
-        <div data-col="total" data-tip="${t("Total military personnel (considering crew)")}" style="font-weight:bold">${percentage ? percent(row.total, totals.total) : si(row.total)}</div>
+        <div data-col="total" data-tip="${t("Total military personnel (considering crew)")}" style="font-weight: bold">${percentage ? percent(row.total, totals.total) : si(Military.getTroops(row.total))}</div>
         <div data-col="population" data-tip="${t("State population")}">${percentage ? percent(row.population, totals.population) : si(row.population)}</div>
         <div data-col="rate" data-tip="${sentences(t("Military personnel rate (% of state population)"), t("Depends on war alert"))}">${rn(row.rate, 2)}%</div>
         <input data-col="alert" data-tip="${sentences(t("War Alert"), t("Modifier to military forces number, depends on political situation"))}" type="number" min="0" step=".01" value="${rn(row.alert, 2)}" />
+        <div data-col="upkeep" data-tip="${EconomyTerms.upkeep()}">${rn(row.upkeep * 100)}%</div>
+                <div data-col="power" data-tip="${t("Military power as the forces fight: units number multiplied by unit power and by upkeep")}">${percentage ? percent(row.power, totals.power) : si(Military.getTroops(row.power))}</div>
         <span data-col="regiments" data-tip="${t("Show regiments list")}" class="icon-list-bullet pointer"></span>
       </div>`;
     })
@@ -310,8 +335,8 @@ function updateFooter(view: TableView<MilitaryRow>): void {
   const statesNumber = view.all.length;
   const total = sum(view.all.map(row => row.total));
   ensureEl("militaryFooterStates").innerHTML = String(statesNumber);
-  ensureEl("militaryFooterForcesTotal").innerHTML = si(total);
-  ensureEl("militaryFooterForces").innerHTML = si(statesNumber ? total / statesNumber : 0);
+  ensureEl("militaryFooterForcesTotal").innerHTML = si(Military.getTroops(total));
+  ensureEl("militaryFooterForces").innerHTML = si(statesNumber ? Military.getTroops(total / statesNumber) : 0);
   ensureEl("militaryFooterRate").innerHTML =
     `${rn(statesNumber ? sum(view.all.map(row => row.rate)) / statesNumber : 0, 2)}%`;
   ensureEl("militaryFooterAlert").innerHTML = String(
@@ -365,295 +390,24 @@ function togglePercentageMode(): void {
   militaryTable.refresh();
 }
 
-function militaryCustomize(): void {
-  renderOptions();
-  const types = ["melee", "ranged", "mounted", "machinery", "naval", "armored", "aviation", "magical"];
-  const tableBody = ensureEl("militaryOptions").querySelector("tbody")!;
-  const LIMIT_TIPS = {
-    biomes: t("Select allowed biomes"),
-    states: t("Select allowed states"),
-    cultures: t("Select allowed cultures"),
-    religions: t("Select allowed religions")
-  };
-  removeUnitLines();
-  options.map.military.units.map(unit => addUnitLine(unit));
-
-  Dialog.open("militaryOptions", {
-    title: t("Edit Military Units"),
-    width: "fit-content",
-    position: { my: "center", at: "center", of: "svg" },
-    onClose: closeMilitaryOptions,
-    buttons: [
-      {
-        label: t("Apply"),
-        onClick: applyMilitaryOptions,
-        tip: `${t("Apply military units settings.")} <span style="color:#cb5858">${t("All forces will be recalculated!")}</span>`
-      },
-      {
-        label: t("Add"),
-        tip: t("Add"),
-        onClick: () =>
-          addUnitLine({
-            icon: Icons.glyph("🛡️"),
-            name: `custom${ensureEl<HTMLTableElement>("militaryOptionsTable").rows.length}`,
-            rural: 0.2,
-            urban: 0.5,
-            crew: 1,
-            power: 1,
-            type: "melee",
-            separate: 0
-          })
-      },
-      { label: t("Restore"), onClick: restoreDefaultUnits, tip: t("Restore default military units and settings") },
-      {
-        label: t("Cancel"),
-        tip: t("Close the window without saving the changes"),
-        onClick: () => Dialog.close("militaryOptions")
-      }
-    ]
-  });
-
-  // renderOptions() rebuilds the dialog markup on every open, so the listener is bound to the fresh
-  // tbody each time. Do not guard this with a one-time flag: the old node is gone with its listener
-  tableBody.addEventListener("click", event => {
-    const el = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
-    if (!el) return;
-    const type = el.dataset.type;
-
-    if (type === "icon") {
-      Controllers.IconPicker.open({
-        current: el.dataset.icon || "",
-        onPick: icon => setIconButton(el, icon)
-      });
-      return;
-    }
-
-    if (type === "biomes") {
-      const biomes = pack.biomes.filter(biome => !biome.removed).map(({ i, name, color }) => ({ i, name, color }));
-      selectLimitation(el, biomes);
-      return;
-    }
-    if (type === "states") return selectLimitation(el, pack.states);
-    if (type === "cultures") return selectLimitation(el, pack.cultures);
-    if (type === "religions") return selectLimitation(el, pack.religions);
-  });
-
-  function removeUnitLines(): void {
-    tableBody.querySelectorAll("tr").forEach(el => {
-      el.remove();
-    });
-  }
-
-  function getLimitValue(attr?: number[]): string {
-    return attr?.join(",") || "";
-  }
-
-  function getLimitText(attr?: number[]): string {
-    return attr?.length ? "some" : "all";
-  }
-
-  function getLimitTip(attr: number[] | undefined, items: readonly LimitationItem[]): string {
-    return attr?.length ? limitationTip(attr, items) : "";
-  }
-
-  function addUnitLine(unit: MilitaryUnit): void {
-    const { type, icon, name, rural, urban, power, crew, separate } = unit;
-    const row = document.createElement("tr");
-    const typeOptions = types.map(t => `<option ${type === t ? "selected" : ""} value="${t}">${t}</option>`).join(" ");
-
-    const getLimitButton = (attr: "biomes" | "states" | "cultures" | "religions"): string => {
-      const data = pack[attr] as LimitationItem[];
-      return `<button
-          data-tip="${LIMIT_TIPS[attr]}"
-          data-type="${attr}"
-          title="${escapeHtml(getLimitTip(unit[attr], data))}"
-          data-value="${getLimitValue(unit[attr])}">
-          ${getLimitText(unit[attr])}
-        </button>`;
-    };
-
-    row.innerHTML = /* html */ `<td>
-          <button data-type="icon" data-tip="${t("Click to select unit icon")}" translate="no"></button>
-        </td>
-        <td><input data-tip="${sentences(t("Name"), t("If name is changed for existing unit, old unit will be replaced"))}" value="${name}" /></td>
-        <td>${getLimitButton("biomes")}</td>
-        <td>${getLimitButton("states")}</td>
-        <td>${getLimitButton("cultures")}</td>
-        <td>${getLimitButton("religions")}</td>
-        <td><input data-tip="${t("Conscription percentage for rural population")}" type="number" min="0" max="100" step=".01" value="${rural}" /></td>
-        <td><input data-tip="${t("Conscription percentage for urban population")}" type="number" min="0" max="100" step=".01" value="${urban}" /></td>
-        <td><input data-tip="${t("Average number of people in crew (used for total personnel calculation)")}" type="number" min="1" step="1" value="${crew}" /></td>
-        <td><input data-tip="${t("Unit military power (used for battle simulation)")}" type="number" min="0" step=".1" value="${power}" /></td>
-        <td>
-          <select data-tip="${t("Unit type to apply special rules on forces recalculation")}">
-            ${typeOptions}
-          </select>
-        </td>
-        <td data-tip="${t("Check if unit is separate and can be stacked only with units of the same type")}">
-          <input id="${name}Separate" type="checkbox" class="checkbox" ${separate ? "checked" : ""} />
-          <label for="${name}Separate" class="checkbox-label"></label>
-        </td>
-        <td data-tip="${t("Remove")}">
-          <span data-tip="${t("Remove")}" class="icon-trash-empty pointer"></span>
-        </td>`;
-    row.querySelector(".icon-trash-empty")!.addEventListener("click", () => row.remove());
-    setIconButton(row.querySelector<HTMLButtonElement>("button[data-type='icon']")!, icon || "");
-    tableBody.appendChild(row);
-  }
-
-  // the button holds the canonical icon in a dataset attribute: its content is presentation only and
-  // may be rewritten by the browser or extensions (e.g. Google Translate wrapping text nodes in <font>)
-  function setIconButton(button: HTMLElement, icon: string): void {
-    button.dataset.icon = icon;
-    button.innerHTML = Icons.html(icon);
-  }
-
-  function restoreDefaultUnits(): void {
-    removeUnitLines();
-    Military.getDefaultOptions().map((unit: MilitaryUnit) => addUnitLine(unit));
-  }
-
-  function selectLimitation(el: HTMLElement, items: LimitationItem[]): void {
-    const type = el.dataset.type!;
-    pickLimitation({
-      title: t("Limit unit"),
-      heading: t("Limit unit by {{type}}", { type }),
-      items,
-      allowed: el.dataset.value ? el.dataset.value.split(",").map(Number) : [],
-      onApply: allowed => {
-        el.dataset.value = allowed.join(",");
-        el.innerHTML = getLimitText(allowed);
-        el.setAttribute("title", getLimitTip(allowed, items));
-      }
-    });
-  }
-
-  function applyMilitaryOptions(): void {
-    const unitLines = Array.from(tableBody.querySelectorAll("tr"));
-    const names = unitLines.map(r => sanitizeId(r.querySelector("input")!.value));
-    if (new Set(names).size !== names.length) {
-      tip(t("All units should have unique names"), false, "error");
-      return;
-    }
-
-    Dialog.close("militaryOptions");
-
-    const units = unitLines.map((r, i) => {
-      const elements = Array.from(
-        r.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>("input, button, select")
-      );
-      const values = elements.map(el => {
-        const { type, value } = (el as HTMLElement).dataset || {};
-        if (type === "icon") return (el as HTMLElement).dataset.icon ?? "";
-        if (type) return value ? value.split(",").map(v => parseInt(v, 10)) : null;
-        if ((el as HTMLInputElement).type === "number") return +(el as HTMLInputElement).value || 0;
-        if ((el as HTMLInputElement).type === "checkbox") return +(el as HTMLInputElement).checked || 0;
-        return (el as HTMLInputElement).value;
-      }) as [
-        string,
-        undefined,
-        number[] | null,
-        number[] | null,
-        number[] | null,
-        number[] | null,
-        number,
-        number,
-        number,
-        number,
-        string,
-        number
-      ];
-      const [icon, , biomes, states, cultures, religions, rural, urban, crew, power, type, separate] = values;
-
-      const unit: MilitaryUnit = {
-        icon,
-        name: names[i],
-        rural,
-        urban,
-        crew,
-        power,
-        type,
-        separate
-      };
-      if (biomes) unit.biomes = biomes;
-      if (states) unit.states = states;
-      if (cultures) unit.cultures = cultures;
-      if (religions) unit.religions = religions;
-      return unit;
-    });
-    options.map.military.units = units;
-    Options.save(); // the roster is this map's, and what the next map starts from
-    rebuildMilitaryColumns();
-
-    Dialog.confirm({
-      title: t("Recalculate military"),
-      message: `${t("Units are saved. Recalculate military forces for all states?")}<br>${t("Regiments for all states will be regenerated, so manual changes to them will be lost")}`,
-      confirm: t("Recalculate"),
-      cancel: t("Keep regiments"),
-      onConfirm: () => {
-        Military.generate();
-        Layers.draw("military");
-        refreshMilitaryOverview();
-      }
-    });
-  }
-}
-
-function renderOptions(): void {
-  Dialog.destroy("militaryOptions");
-  const optionsHtml = /* html */ `<div id="militaryOptions" class="dialog stable">
-      <div class="table">
-        <table id="militaryOptionsTable">
-          <thead>
-            <tr>
-              <th data-tip="${t("Unit icon")}">${t("Icon")}</th>
-              <th data-tip="${sentences(t("Name"), t("If name is changed for existing unit, old unit will be replaced"))}">${t("Name")}</th>
-              <th style="width: 5em" data-tip="${t("Select allowed biomes")}">${t("Biomes")}</th>
-              <th style="width: 5em" data-tip="${t("Select allowed states")}">${t("States")}</th>
-              <th style="width: 5em" data-tip="${t("Select allowed cultures")}">${t("Cultures")}</th>
-              <th style="width: 5em" data-tip="${t("Select allowed religions")}">${t("Religions")}</th>
-              <th data-tip="${t("Conscription percentage for rural population")}">${t("Rural")}</th>
-              <th data-tip="${t("Conscription percentage for urban population")}">${t("Urban")}</th>
-              <th data-tip="${t("Average number of people in crew (used for total personnel calculation)")}">${t("Crew")}</th>
-              <th data-tip="${t("Unit military power (used for battle simulation)")}">${t("Power")}</th>
-              <th data-tip="${t("Unit type to apply special rules on forces recalculation")}">${t("Type")}</th>
-              <th data-tip="${t("Check if unit is separate and can be stacked only with units of the same type")}">
-                ${t("Separate")}
-              </th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </div>`;
-  ensureEl("dialogs").insertAdjacentHTML("beforeend", optionsHtml);
-}
-
-function closeMilitaryOptions(): void {
-  Dialog.destroy("militaryOptions");
-}
-
-function militaryRecalculate(): void {
-  Dialog.confirm({
-    title: t("Recalculate military"),
-    message: `${t("Are you sure you want to recalculate military forces for all states?")}<br>${t("Regiments for all states will be regenerated")}`,
-    confirm: t("Recalculate"),
-    onConfirm: () => {
-      Military.generate();
-      Layers.draw("military");
-      refreshMilitaryOverview();
-    }
-  });
-}
-
 function downloadMilitaryData(): void {
   const units = options.map.military.units.map(u => u.name);
-  const headers = ["Id", "State", ...units.map(u => capitalize(u)), "Total", "Population", "Rate", "War Alert"];
+  const headers = [
+    "Id",
+    "State",
+    ...units.map(u => capitalize(u)),
+    "Total",
+    "Power",
+    "Population",
+    "Rate",
+    "War Alert"
+  ];
   const rows = getMilitaryData().map(row => [
     row.state.i,
     row.state.name,
-    ...units.map(unit => row.forces[unit] || 0),
-    row.total,
+    ...units.map(unit => Military.getTroops(row.forces[unit])),
+    Military.getTroops(row.total),
+    Military.getTroops(row.power),
     row.population,
     `${rn(row.rate, 2)}%`,
     row.alert

@@ -1,10 +1,9 @@
 // The app's modules, loaded once the interface language's strings are: their markup is translated as they load
 import "@/model/globals";
 import "@/model/options/options-defaults";
-import "./kingdomos-mode";
 import "./chrome/tabs";
 import { changeCellsDensity, syncOptionInputs } from "./chrome/tabs/options-tab";
-import { isLinkable, MAP_COMMANDS } from "./map-commands";
+import { isLinkable, MAP_COMMANDS, openEconomyRegeneration, openMilitaryRegeneration } from "./map-commands";
 
 import "@/data/supporters";
 import "@/data/heightmap-templates";
@@ -37,6 +36,7 @@ import "@/services/url-params";
 import "@/services/versioning";
 import "@/services/io/styles-legacy";
 import "./fmg";
+import "@/game/kingdomos";
 
 bindApp({
   generate,
@@ -50,9 +50,9 @@ bindApp({
   applyLayersPreset,
   applyURLLayers,
   mapCommands: MAP_COMMANDS,
+  openEconomyRegeneration,
+  openMilitaryRegeneration,
   isLinkable
 });
-
-import "./kingdomos-bridge";
 
 export { boot } from "./lifecycle";

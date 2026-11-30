@@ -16,29 +16,47 @@ type EditorTable<T> = {
   goto: (page: number) => void;
   refresh: () => void;
   reset: () => void;
+  reveal(item: T): void; // refresh on the page that holds the item
 };
 
+/** A table holds its data for the dialog `dialogId` and forgets it when the dialog closes */
 export function initEditorTable<T>({
+  dialogId,
   getData,
   onUpdate,
   pageSize
 }: {
+  dialogId: string;
   getData: () => T[];
   onUpdate: (view: TableView<T>) => void;
   pageSize?: number;
 }): EditorTable<T> {
   let page = 1;
-  let current: TableView<T> = { rows: [], all: [], page: 1, totalPages: 1, total: 0 };
+  const empty = (): TableView<T> => ({ rows: [], all: [], page: 1, totalPages: 1, total: 0 });
+  let current = empty();
+  let watched: HTMLElement | null = null;
 
-  const refresh = () => {
+  const forget = () => {
+    current = empty();
+    watched = null;
+  };
+
+  const refresh = (reveal?: T) => {
     const size = pageSize ?? defaultPageSize();
     const all = getData();
     const total = all.length;
+    const revealed = reveal === undefined ? -1 : all.indexOf(reveal);
+    if (revealed !== -1) page = Math.floor(revealed / size) + 1;
     const totalPages = Math.max(1, Math.ceil(total / size));
     page = Math.min(Math.max(1, page), totalPages);
     const start = (page - 1) * size;
     current = { rows: all.slice(start, start + size), all, page, totalPages, total };
     onUpdate(current);
+    const dialog = findEl(dialogId);
+    if (dialog && dialog !== watched) {
+      watched = dialog;
+      dialog.addEventListener("dialog:close", forget, { once: true });
+    }
   };
 
   return {
@@ -47,11 +65,12 @@ export function initEditorTable<T>({
       page = p;
       refresh();
     },
-    refresh,
+    refresh: () => refresh(),
     reset: () => {
       page = 1;
       refresh();
-    }
+    },
+    reveal: (item: T) => refresh(item)
   };
 }
 
@@ -95,6 +114,7 @@ export function renderEditorPagination(
 export type EditorColumn<T = never> = {
   key: string;
   label?: string;
+  icon?: string;
   width?: string;
   tip?: string;
   sortBy?: (item: T) => string | number;
@@ -143,8 +163,7 @@ export function renderEditorHeader({ dialogId, columns }: { dialogId: string; co
       .join(" ");
 
     const style = [
-      "white-space:nowrap",
-      column.align ? `text-align:${column.align}` : "",
+      column.align === "right" ? "justify-content:flex-end" : "",
       column.marginLeft ? `margin-left:${column.marginLeft}` : ""
     ]
       .filter(Boolean)
@@ -154,7 +173,12 @@ export function renderEditorHeader({ dialogId, columns }: { dialogId: string; co
       index === lastVisibleIndex
         ? `<button id="${dialogId}ColumnsButton" data-tip="${t("Show or hide columns")}" class="icon-sliders" style="line-height: 0;padding: 0 .2em;"></button>`
         : "";
-    return `<div ${attributes} style="${style}">${column.label ?? ""}${button}</div>`;
+    const label = column.icon
+      ? `<span class="${column.icon}"></span>`
+      : column.label
+        ? `<span>${column.label}</span>`
+        : "";
+    return `<div ${attributes}${style ? ` style="${style}"` : ""}>${label}${button}</div>`;
   });
   return `<div id="${dialogId}Header" class="header">${cells.join("")}</div>`;
 }
@@ -282,7 +306,7 @@ function bindColumnsPicker({
       z-index: 100;
       width: max-content;
       min-width: 100px;
-      max-height: 50vh;
+      max-height: 40vh;
       overflow-y: auto;
       white-space: nowrap;
       padding: 0.6em 0.4em;

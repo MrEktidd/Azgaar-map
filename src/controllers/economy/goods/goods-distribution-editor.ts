@@ -1,8 +1,8 @@
 import { Goods } from "@/model/economy/goods-generator";
 import { convertTemperature, getHeight } from "@/model/units";
 import { Dialog } from "@/ui/dialog/dialog";
-import { t } from "@/utils/i18n";
-import { list } from "@/utils/language-utils";
+import { tip } from "@/ui/tooltips";
+import { Catalog, t } from "@/utils/i18n";
 import { ensureEl } from "@/utils/node-utils";
 import { rn } from "@/utils/number-utils";
 
@@ -109,6 +109,22 @@ const FN_DEFS: FnDef[] = [
     description: t("Cells where biome habitability is at or above a value")
   },
   {
+    id: "minPop",
+    label: t("Min Population"),
+    paramType: "number",
+    paramLabel: "Points",
+    defaultVal: "10",
+    description: t("Cells with rural population at or above a value, in population points")
+  },
+  {
+    id: "maxPop",
+    label: t("Max Population"),
+    paramType: "number",
+    paramLabel: "Points",
+    defaultVal: "5",
+    description: t("Cells with rural population at or below a value, in population points")
+  },
+  {
     id: "habitability",
     label: t("Habitability"),
     paramType: "none",
@@ -164,7 +180,12 @@ function createDefaultCondition(): DistCondition {
 }
 
 function open(onApply: (distribution: string) => void, initialExpression = "") {
-  const groups: DistCondition[][] = parseExpression(initialExpression) ?? [[createDefaultCondition()]];
+  const parsed = parseExpression(initialExpression);
+  if (initialExpression && !parsed) {
+    tip(t("This distribution is too complex for the visual editor"), false, "error", 5000);
+    return; // a blank builder would replace it on Apply
+  }
+  const groups: DistCondition[][] = parsed ?? [[createDefaultCondition()]];
 
   function conditionToExpr(c: DistCondition): string {
     const def = FN_DEFS.find(f => f.id === c.fnId);
@@ -213,7 +234,7 @@ function open(onApply: (distribution: string) => void, initialExpression = "") {
 
   function updateOutput() {
     const expr = generateExpression();
-    ensureEl<HTMLInputElement>("distExprOutput").value = expr;
+    ensureEl("distExprOutput").textContent = expr;
     ensureEl<HTMLElement>("distCellCount").textContent = countMatchingCells(expr) || "";
     ensureEl<HTMLElement>("distHumanPreview").textContent = interpretDistribution(expr);
   }
@@ -616,15 +637,13 @@ function open(onApply: (distribution: string) => void, initialExpression = "") {
       .ded-remove-btn      { flex-shrink:0; align-self:flex-start; }
       .ded-add-or-btn      { align-self:flex-start; }
 
-      .ded-output          { display:flex; align-items:center; gap:6px; flex-shrink:0; padding-top:6px; border-top:1px solid #e0e0e0; }
-      .ded-output-label    { font-weight:bold; color:#555; margin-bottom:3px; }
-      .ded-output-row      { display:flex; align-items:center; gap:6px; }
-      .ded-expr-input      { flex:1; font-family:monospace; min-width:16em; }
+      .ded-output          { display:flex; align-items:flex-start; gap:6px; flex-shrink:0; padding-top:6px; border-top:1px solid #e0e0e0; }
+      .ded-expr            { flex:1; min-width:0; font-family:var(--monospace); overflow-wrap:anywhere; user-select:text; }
       .ded-cell-count      { color:#555; white-space:nowrap; flex-shrink:0; min-width:9em; text-align:right; }
       .ded-human-preview   { color:#555; min-height:1.2em; margin-top:3px; }
 
       .ded-ref             { width:16em; flex-shrink:0; border-left:1px solid var(--light-solid); padding-left:10px; overflow-y:auto; }
-      .ded-ref-title       { font-weight:bold; color:var(--dark-solid); margin-bottom:5px; position:sticky; top:0; padding-bottom:4px; border-bottom:1px solid #e8e8e8; }
+      .ded-ref-title       { font-weight:bold; color:var(--dark-solid); position:sticky; top:0; z-index:1; padding-bottom:4px; margin-bottom:5px; border-bottom:1px solid #e8e8e8; background:var(--bg-dialogs, rgb(250 250 250)); }
       .ded-ref-card        { margin-bottom:7px; padding:5px 7px; border:1px solid #e4e4e4; border-radius:3px; }
       .ded-ref-code        { color:var(--dark-solid); font-weight:bold; }
       .ded-ref-desc        { color:#555; margin-top:2px; }
@@ -633,18 +652,15 @@ function open(onApply: (distribution: string) => void, initialExpression = "") {
 
     <div class="ded-wrap">
       <div class="ded-info">
-        ${t("Distribution controls where this raw good spawns. Leave empty for manufactured-only goods.")}
+        ${t("Where the good is produced; empty if only made")}
       </div>
       <div class="ded-body">
         <div class="ded-builder">
           <div id="distGroupList" class="ded-group-list"></div>
           <button id="distAddGroup" class="ded-add-or-btn">+ ${t("Add OR group")}</button>
           <div class="ded-output">
-            <div class="ded-output-label">${t("Distribution")}</div>
-            <div class="ded-output-row">
-              <input id="distExprOutput" class="ded-expr-input" readonly value="" />
-              <span id="distCellCount" class="ded-cell-count"></span>
-            </div>
+            <code id="distExprOutput" class="ded-expr"></code>
+            <span id="distCellCount" class="ded-cell-count"></span>
           </div>
           <div id="distHumanPreview" class="ded-human-preview"></div>
         </div>
@@ -656,15 +672,7 @@ function open(onApply: (distribution: string) => void, initialExpression = "") {
     </div>
   `;
 
-  renderGroupList();
-  updateOutput();
-
-  ensureEl<HTMLButtonElement>("distAddGroup").addEventListener("click", () => {
-    groups.push([createDefaultCondition()]);
-    renderGroupList();
-    updateOutput();
-  });
-
+  // the builder looks its elements up by id: they must be in the page first
   Dialog.message({
     id: "distributionEditor",
     message: popupEl,
@@ -681,6 +689,15 @@ function open(onApply: (distribution: string) => void, initialExpression = "") {
         }
       }
     ]
+  });
+
+  renderGroupList();
+  updateOutput();
+
+  ensureEl<HTMLButtonElement>("distAddGroup").addEventListener("click", () => {
+    groups.push([createDefaultCondition()]);
+    renderGroupList();
+    updateOutput();
   });
 }
 
@@ -755,57 +772,72 @@ function parseConditionStr(s: string): DistCondition | null {
   return cond;
 }
 
-function parseExpression(expr: string): DistCondition[][] | null {
+/** The expression as the builder's OR of ANDs; a nested OR multiplies out. Null if anything else */
+export function parseExpression(expr: string): DistCondition[][] | null {
   if (!expr) return null;
 
   const groups: DistCondition[][] = [];
-  for (const orPart of splitTopLevel(expr, " || ")) {
-    const groupStr = stripOuterParens(orPart.trim());
-    const group: DistCondition[] = [];
-    for (const andPart of splitTopLevel(groupStr, " && ")) {
-      const cond = parseConditionStr(andPart.trim());
-      if (!cond) return null; // unparseable
-      group.push(cond);
+  for (const orPart of splitTopLevel(stripOuterParens(expr.trim()), " || ")) {
+    let alternatives: DistCondition[][] = [[]];
+    for (const andPart of splitTopLevel(orPart, " && ")) {
+      const part = andPart.trim();
+      const cond = parseConditionStr(part);
+      const inner = stripOuterParens(part);
+      const nested = cond ? [[cond]] : inner !== part ? parseExpression(inner) : null;
+      if (!nested) return null;
+      alternatives = alternatives.flatMap(left => nested.map(right => [...left, ...right]));
     }
-    if (group.length) groups.push(group);
+    groups.push(...alternatives);
   }
   return groups.length ? groups : null;
 }
 
-function interpretDistribution(dist: string): string {
+export function interpretDistribution(dist: string): string {
   if (!dist) return "";
+  const compound = /&&|\|\|/.test(dist);
+  const anyOf = (items: string[]) => {
+    const text = new Intl.ListFormat(Catalog.language, { type: "disjunction" }).format(items);
+    return compound && items.length > 1 ? `(${text})` : text;
+  };
+  const args = (raw: string) => raw.split(",").map(arg => arg.trim().replace(/["']/g, ""));
+  const SHORE_LABELS: Record<string, string> = {
+    "-2": t("Deep Ocean"),
+    "-1": t("Shallow Ocean"),
+    "1": t("Coastal Land"),
+    "2": t("Near Coast Land")
+  };
 
   return dist
-    .replace(/biome\(([^)]+)\)/g, (_, args) => {
-      const names = args.split(",").map((a: string) => pack.biomes[parseInt(a.trim(), 10)]?.name);
-      return names.length === 1 ? names[0] : `${list(names)}`;
-    })
-    .replace(/minHeight\((-?\d+(?:\.\d+)?)\)/g, (_, h) => `min height ${getHeight(+h)}`)
-    .replace(/maxHeight\((-?\d+(?:\.\d+)?)\)/g, (_, h) => `max height ${getHeight(+h)}`)
-    .replace(/minTemp\((-?\d+(?:\.\d+)?)\)/g, (_, t) => `min temp ${convertTemperature(+t)}`)
-    .replace(/maxTemp\((-?\d+(?:\.\d+)?)\)/g, (_, t) => `max temp ${convertTemperature(+t)}`)
-    .replace(/shore\(([^)]+)\)/g, (_, args) =>
-      args
-        .split(",")
-        .map((a: string) => SHORE_OPTIONS.find(opt => opt.value === a.trim())?.label || a.trim())
-        .join("/")
+    .replace(/!\s*elevation\([^)]*\)/g, t("favors lower cells"))
+    .replace(/!\s*habitability\([^)]*\)/g, t("favors less habitable cells"))
+    .replace(/\s*&&\s*/g, ` ${t("AND")} `)
+    .replace(/\s*\|\|\s*/g, ` ${t("OR")} `)
+    .replace(/!\s*/g, `${t("NOT")} `)
+    .replace(/biome\(([^)]+)\)/g, (_, raw) => anyOf(args(raw).map(id => pack.biomes[+id]?.name ?? id)))
+    .replace(/minHeight\((-?\d+(?:\.\d+)?)\)/g, (_, h) =>
+      +h === 20 ? t("land") : t("height {{- height}} or above", { height: getHeight(+h) })
     )
-    .replace(/type\(([^)]+)\)/g, (_, args) => {
-      const types = args
-        .replace(/["']/g, "")
-        .split(",")
-        .map((a: string) => a.trim());
-      return `type: ${types.join("/")}`;
-    })
-    .replace(/river\(\)/g, "river presence")
-    .replace(/minHabitability\((\d+)\)/g, (_, n) => `habitability ≥ ${n}%`)
-    .replace(/habitability\(\)/g, "more habitable areas")
-    .replace(/elevation\(\)/g, "more elevated areas")
-    .replace(/nth\((\d+)\)/g, (_, n) => `1 in ${n} cells`)
-    .replace(/random\((\d+)\)/g, (_, n) => `${n}% chance`)
-    .replace(/\s*&&\s*/g, " AND ")
-    .replace(/\s*\|\|\s*/g, " OR ")
-    .replace(/!\s*/g, "NOT ")
+    .replace(/maxHeight\((-?\d+(?:\.\d+)?)\)/g, (_, h) =>
+      +h === 19 ? t("water") : t("height {{- height}} or below", { height: getHeight(+h) })
+    )
+    .replace(/minTemp\((-?\d+(?:\.\d+)?)\)/g, (_, temp) =>
+      t("temperature {{- temperature}} or above", { temperature: convertTemperature(+temp) })
+    )
+    .replace(/maxTemp\((-?\d+(?:\.\d+)?)\)/g, (_, temp) =>
+      t("temperature {{- temperature}} or below", { temperature: convertTemperature(+temp) })
+    )
+    .replace(/shore\(([^)]+)\)/g, (_, raw) => anyOf(args(raw).map(ring => SHORE_LABELS[ring] ?? ring)))
+    .replace(/type\(([^)]+)\)/g, (_, raw) =>
+      anyOf(args(raw).map(type => FEATURE_TYPE_OPTIONS.find(option => option.value === type)?.label ?? type))
+    )
+    .replace(/river\([^)]*\)/g, t("with a river"))
+    .replace(/minPop\((\d+(?:\.\d+)?)\)/g, (_, points) => t("rural population at least {{points}}", { points }))
+    .replace(/maxPop\((\d+(?:\.\d+)?)\)/g, (_, points) => t("rural population at most {{points}}", { points }))
+    .replace(/minHabitability\((\d+)\)/g, (_, n) => t("habitability at least {{percent}}%", { percent: n }))
+    .replace(/habitability\([^)]*\)/g, t("favors more habitable cells"))
+    .replace(/elevation\([^)]*\)/g, t("favors higher elevated cells"))
+    .replace(/nth\((\d+)\)/g, (_, n) => t("one in {{n}} cells", { n }))
+    .replace(/random\((\d+)\)/g, (_, n) => t("{{percent}}% chance", { percent: n }))
     .replace(/\s+/g, " ")
     .trim();
 }

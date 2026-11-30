@@ -419,10 +419,13 @@ type MeanderOptions = {
   cellCount?: number;
   isWaterCell?: boolean[];
   bounds?: { width: number; height: number };
+  endDirection?: Point; // flow of the course the path joins at its last anchor
 };
 
 const WATER_MEANDER_SCALE = 0.25;
 const RELAX_ITERATIONS = 4;
+const MAX_JOIN_ANGLE = Math.PI / 5;
+const MAX_JOIN_TURN = Math.PI / 5;
 
 export const meander = (cells: number[], cellPositions: Point[], options: MeanderOptions = {}) => {
   const meandering = options.meandering ?? 0.5;
@@ -485,8 +488,32 @@ export const meander = (cells: number[], cellPositions: Point[], options: Meande
   }
 
   relaxAcuteAngles(points, anchorIndices);
+  if (options.endDirection) alignJoin(points, anchorIndices, options.endDirection);
   return { points, anchorIndices };
 };
+
+// Gently bend the end toward the flow it joins, leaving the course before the last meander point
+function alignJoin(points: Point[], anchorIndices: number[], [dx, dy]: Point): void {
+  const last = points.length - 1;
+  if (anchorIndices.at(-1) !== last) return;
+
+  const [x, y] = points[last];
+  const [px, py] = points[last - 1];
+  const approach = Math.atan2(y - py, x - px);
+  const offFlow = approach - Math.atan2(dy, dx);
+  const deviation = Math.atan2(Math.sin(offFlow), Math.cos(offFlow));
+  if (Math.abs(deviation) <= MAX_JOIN_ANGLE) return;
+
+  const turn = Math.sign(deviation) * Math.min(Math.abs(deviation) - MAX_JOIN_ANGLE, MAX_JOIN_TURN);
+  const length = Math.hypot(x - px, y - py);
+  const back = (angle: number, distance: number): Point => [
+    x - Math.cos(angle) * distance,
+    y - Math.sin(angle) * distance
+  ];
+  if (anchorIndices.at(-2) !== last - 1) points[last - 1] = back(approach - turn / 2, length); // spread the turn
+  points.splice(last, 0, back(approach - turn, length / 2));
+  anchorIndices[anchorIndices.length - 1]++;
+}
 
 function cornerCos(a: Point, b: Point, c: Point): number {
   const ax = a[0] - b[0];
@@ -591,6 +618,23 @@ export function wavyDash(x: number, y: number, length: number, halves: number, a
   return `M${f(x)},${f(y)}q${f(step / 2)},${f(amplitude)} ${f(step)},0${`t${f(step)},0`.repeat(halves - 1)}`;
 }
 
+/** Every `apart` along a line, from half a step in: the point, the unit way the line runs there and the step's number */
+export function walkLine(points: Point[], apart: number, visit: (at: Point, way: Point, step: number) => void): void {
+  if (!(apart > 0)) return;
+  let [next, walked, step] = [apart / 2, 0, 0];
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!length) continue;
+    const way: Point = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    for (; next <= walked + length; next += apart) {
+      const t = (next - walked) / length;
+      visit([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], way, step++);
+    }
+    walked += length;
+  }
+}
+
 const BEZIER_STEPS = 16;
 
 /** Length of the curve `line().curve(curve)` draws through the points, measured without an SVG element */
@@ -626,4 +670,20 @@ export function curveLength(points: [number, number][], curve: CurveFactory): nu
     .curve(curve)
     .context(context as CanvasRenderingContext2D)(points);
   return length;
+}
+
+export function getBoundingBox(points: Iterable<ArrayLike<number>>): {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+} {
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const { 0: x, 1: y } of points) {
+    if (x < box.x0) box.x0 = x;
+    if (y < box.y0) box.y0 = y;
+    if (x > box.x1) box.x1 = x;
+    if (y > box.y1) box.y1 = y;
+  }
+  return box;
 }

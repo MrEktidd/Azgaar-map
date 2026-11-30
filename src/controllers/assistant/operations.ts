@@ -13,7 +13,9 @@ import { Provinces } from "@/model/political/provinces-generator";
 import { States } from "@/model/political/states-generator";
 import { Zones } from "@/model/political/zones-generator";
 import { Cultures } from "@/model/society/cultures-generator";
+import { Development } from "@/model/society/development-generator";
 import { Religions } from "@/model/society/religions-generator";
+import { Events } from "@/model/story/events";
 import { Journeys } from "@/model/story/journeys/journeys-generator";
 import { Lore } from "@/model/story/lore";
 import { Markers } from "@/model/story/markers-generator";
@@ -26,7 +28,9 @@ export const MODELS = {
   Biomes,
   Burgs,
   Cultures,
+  Development,
   Emblems,
+  Events,
   Features,
   Goods,
   Journeys,
@@ -62,7 +66,7 @@ export const METHODS = {
     "move",
     "add",
     "remove",
-    "setTreasury",
+    "setAdjustments",
     "setLocked",
     "setLink"
   ],
@@ -80,9 +84,11 @@ export const METHODS = {
     "add",
     "remove",
     "setTaxes",
-    "setTreasury",
+    "setMarketFee",
+    "setCorruption",
+    "setBudget",
+    "setAdjustments",
     "setLocked",
-    "setChronicleEntry",
     "setCells",
     "setPopulation"
   ],
@@ -107,6 +113,7 @@ export const METHODS = {
     "setType",
     "setBase",
     "setExpansionism",
+    "setDevelopment",
     "recalculate",
     "add",
     "remove",
@@ -118,6 +125,7 @@ export const METHODS = {
     "setCells",
     "setPopulation"
   ],
+  Development: ["setCells", "generate"],
   Religions: [
     "rename",
     "recolor",
@@ -136,8 +144,8 @@ export const METHODS = {
     "setCells",
     "setPopulation"
   ],
-  Biomes: ["rename", "recolor", "setHabitability", "add", "remove", "setCells", "restore"],
-  Rivers: ["rename", "setType", "add", "remove", "setParent", "setWidth", "setLocked", "create"],
+  Biomes: ["rename", "recolor", "setHabitability", "setDevelopment", "add", "remove", "setCells", "restore"],
+  Rivers: ["rename", "setType", "setGroup", "add", "remove", "setParent", "setWidth", "setLocked", "create"],
   Routes: ["rename", "setGroup", "add", "remove", "setLocked", "create", "split", "join"],
   Features: ["rename", "setSubtype", "setGroup", "setCoastline"],
   Zones: ["rename", "recolor", "setType", "setHidden", "setCells", "add", "remove", "setPopulation"],
@@ -170,6 +178,7 @@ export const METHODS = {
     "attach"
   ],
   Emblems: ["set", "regenerateOne", "place"],
+  Events: ["add", "update", "remove"],
   Journeys: [
     "add",
     "remove",
@@ -184,7 +193,17 @@ export const METHODS = {
     "setSegment",
     "resetSegment"
   ],
-  Goods: ["rename", "setIcon", "recolor", "setPrice", "setUnit", "setTags", "setProduction"],
+  Goods: [
+    "rename",
+    "setIcon",
+    "recolor",
+    "setPrice",
+    "setCarriage",
+    "setDevelopment",
+    "setUnit",
+    "setTags",
+    "setProduction"
+  ],
   Markets: ["rename", "recolor"],
   Lore: ["rename", "setYear", "setEra", "setDescription"],
   Notes: ["write"],
@@ -199,5 +218,9 @@ export const OPERATIONS = new Set(
 export function runOperation(op: string, args: unknown[]): unknown {
   const [name, method] = op.split(".");
   const model = MODELS[name as keyof Models] as unknown as Record<string, (...args: unknown[]) => unknown>;
+  if (op === "Events.add" && args[0] && typeof args[0] === "object") {
+    const { auto, act, ...event } = args[0] as Record<string, unknown>; // the app's marks: an event it adds is the user's
+    return model[method](event, ...args.slice(1));
+  }
   return model[method](...args);
 }

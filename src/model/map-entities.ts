@@ -1,8 +1,11 @@
 import { FEATURE_SUBTYPE_LABELS } from "@/data/id-labels";
+import { DEAL_KINDS } from "@/model/economy/deals";
 import { Pack } from "@/model/graph/pack-generator";
 import type { Burg } from "@/model/political/burgs-generator";
 import type { Regiment } from "@/model/political/military-generator";
 import { Names } from "@/model/society/names-generator";
+import { Dates } from "@/model/story/dates";
+import { Events } from "@/model/story/events";
 import type { LayerId } from "@/renderers/layers";
 import type { Point } from "@/types/global";
 import { t } from "@/utils/i18n";
@@ -18,6 +21,7 @@ export const ENTITY_TYPES = [
   "feature",
   "zone",
   "journey",
+  "event",
   "market",
   "regiment",
   "addedLabel",
@@ -34,7 +38,7 @@ export type EntityType = (typeof ENTITY_TYPES)[number] | (typeof RECORD_TYPES)[n
 export const isEntityType = (value: string): value is EntityType =>
   (ENTITY_TYPES as readonly string[]).includes(value) || (RECORD_TYPES as readonly string[]).includes(value);
 
-type EntityEditor = "GoodsEditor" | "MeasurersEditor" | "TransportEditor" | "NamesbaseEditor";
+type EntityEditor = "GoodsEditor" | "MeasurersEditor" | "TransportEditor" | "NamesbaseEditor" | "Chronicle";
 
 export interface EntityRef {
   type: EntityType;
@@ -341,6 +345,27 @@ class EntityLookup {
         return count ? `${count} ${count === 1 ? "segment" : "segments"}` : "";
       }
     },
+    event: {
+      label: t("Events"),
+      kind: t("Event"),
+      icon: "icon-hourglass-1",
+      scale: 6,
+      layers: [],
+      previewNote: true,
+      collection: { field: "events", indexed: false, references: { parent: "event" } },
+      entity: id => Events.get(id), // by the index: a long history is not searched through
+      name: id => Events.get(id)?.name || "",
+      refs: () => this.refsOf("event", pack.events),
+      position: id => {
+        const event = Events.get(id);
+        return event?.type === "battle" ? [event.x, event.y] : undefined;
+      },
+      context: ref => {
+        const event = Events.get(ref.id);
+        return event ? [Dates.formatRange(event.start, event.end), ...(event.tags ?? [])].join(" · ") : "";
+      },
+      editor: "Chronicle"
+    },
     market: {
       label: t("Markets"),
       kind: t("Market"),
@@ -458,8 +483,8 @@ class EntityLookup {
       scale: 6,
       layers: ["goods"],
       collection: { field: "goods", indexed: false },
-      name: id => this.byId(pack.goods, id)?.name || "",
-      refs: () => this.refsOf("good", pack.goods, true),
+      name: id => this.byId(options.map.goods, id)?.name || "",
+      refs: () => this.refsOf("good", options.map.goods, true),
       isAt: (ref, cell) =>
         pack.cells.good?.[cell] === ref.id || this.produces(this.byId(pack.burgs, pack.cells.burg?.[cell]), ref.id),
       position: id => {
@@ -467,7 +492,7 @@ class EntityLookup {
         return points[Math.floor(points.length / 2)];
       },
       points: ref => this.goodPoints(ref.id),
-      context: ref => this.byId(pack.goods, ref.id)?.tags?.join(", ") || "",
+      context: ref => this.byId(options.map.goods, ref.id)?.tags?.join(", ") || "",
       editor: "GoodsEditor"
     },
     cell: {
@@ -536,27 +561,22 @@ class EntityLookup {
       icon: "icon-exchange",
       scale: 6,
       layers: ["markets"],
-      entity: id => this.byId(pack.deals, id),
+      entity: id => (pack.deals?.[id] ? { i: id } : undefined),
       name: id => {
-        const deal = this.byId(pack.deals, id);
-        return deal ? `${this.byId(pack.goods, deal.good)?.name || "Goods"} deal` : "";
+        const deal = pack.deals?.[id];
+        if (!deal) return "";
+        const [, , goodId] = deal;
+        return `${this.byId(options.map.goods, goodId)?.name || "Goods"} deal`;
       },
-      refs: () => this.refsOf("deal", pack.deals),
+      refs: () => (pack.deals ?? []).map((_, id) => ({ type: "deal" as const, id })),
       points: ref => {
-        const deal = this.byId(pack.deals, ref.id);
-        if (!deal) return [];
-        const parties = [
-          this.getPosition({ type: deal.sellerType, id: deal.seller }),
-          this.getPosition({ type: deal.buyerType, id: deal.buyer })
-        ];
+        const parties = this.dealParties(ref.id).map(party => this.getPosition(party));
         return parties.filter((point): point is Point => Boolean(point));
       },
-      context: ref => {
-        const deal = this.byId(pack.deals, ref.id);
-        return deal
-          ? `${this.getName({ type: deal.sellerType, id: deal.seller })} → ${this.getName({ type: deal.buyerType, id: deal.buyer })}`
-          : "";
-      }
+      context: ref =>
+        this.dealParties(ref.id)
+          .map(party => this.getName(party))
+          .join(" → ")
     },
     transport: {
       label: t("Transports"),
@@ -585,16 +605,15 @@ class EntityLookup {
 
   get(ref: EntityRef): MapEntity | undefined {
     const { collection, entity: find } = this.types[ref.type];
-    const entity =
-      ref.sub !== undefined && find
-        ? find(ref.id, ref.sub)
-        : collection
-          ? this.byId(this.list(collection.field), ref.id)
-          : find?.(ref.id, ref.sub);
+    const entity = find // a type that finds its own: by its sub-entity, by an index, or with no list in the pack
+      ? find(ref.id, ref.sub)
+      : collection
+        ? this.byId(this.list(collection.field), ref.id)
+        : undefined;
     return entity && !entity.removed ? entity : undefined;
   }
 
-  /** The types kept in a `pack` list, with that list */
+  /** The types kept in a list, with that list */
   collections(): ({ type: EntityType } & EntityCollection)[] {
     return Object.entries(this.types).flatMap(([type, { collection }]) =>
       collection ? [{ type: type as EntityType, ...collection }] : []
@@ -608,6 +627,7 @@ class EntityLookup {
 
   /** A `pack` list by its field, of the live map or another one such as a proposal's draft */
   list(field: string, map = pack): MapEntity[] | undefined {
+    if (field === "goods") return options.map.goods;
     return (map as unknown as Record<string, MapEntity[] | undefined>)[field];
   }
 
@@ -786,7 +806,17 @@ class EntityLookup {
   }
 
   private produces(burg: Burg | undefined, goodId: number): boolean {
-    return Boolean(burg?.i && !burg.removed && burg.production?.some(r => "goodId" in r && r.goodId === goodId));
+    return Boolean(burg?.i && !burg.removed && burg.production?.some(([id]) => id === goodId));
+  }
+
+  /** Seller then buyer of a deal */
+  private dealParties(id: number): EntityRef[] {
+    const deal = pack.deals?.[id];
+    if (!deal) return [];
+    const [burgId, marketId, , kind] = deal;
+    const burg: EntityRef = { type: "burg", id: burgId };
+    const market: EntityRef = { type: "market", id: marketId };
+    return kind === DEAL_KINDS.sale ? [burg, market] : [market, burg];
   }
 
   private regiment(stateId: number, regimentId?: number): Regiment | undefined {

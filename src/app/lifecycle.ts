@@ -1,7 +1,6 @@
 // The app and map lifecycle: start the app, erase what is on screen, generate a new world, put it back
 
 import { restoreUi, syncOptionInputs } from "@/app/chrome/tabs/options-tab";
-import { isKingdomOSAtlas } from "@/app/kingdomos-mode";
 import { hideLoading, showLoading } from "@/app/loading";
 import { setSeed } from "@/app/seed";
 import { initShell, warnIfServerless } from "@/app/shell";
@@ -11,6 +10,7 @@ import { GenerationPipeline } from "@/model/generation-pipeline";
 import { Icons } from "@/model/icons";
 import { mapHistory, registerMap } from "@/model/map-history";
 import { Options } from "@/model/options/options-model";
+import { Hatches } from "@/renderers/hatches";
 import { Layers } from "@/renderers/layers";
 import { undraw } from "@/renderers/undraw";
 import { is3dView } from "@/renderers/view-mode";
@@ -48,21 +48,12 @@ export async function boot(): Promise<void> {
   setViewportSize(options.map.graph.width, options.map.graph.height);
   applyDefaultViewboxEvents();
 
-  if (isKingdomOSAtlas()) {
-    // The native Atlas must never race a random initial generation against the
-    // authoritative .map that KingdomOS is about to import. Boot only the UI.
-    hideLoading();
-  } else if (!warnIfServerless()) {
+  if (!warnIfServerless()) {
     hideLoading();
     await checkLoadParameters();
   }
 
-  // The Atlas is a read-only presentation. It must not overwrite Azgaar's
-  // last-saved map, which the unrestricted World Editor may rely on.
-  if (!isKingdomOSAtlas()) initiateAutosave();
-  if (window.parent !== window && ["1", "atlas"].includes(new URLSearchParams(location.search).get("kingdomos") ?? "")) {
-    window.dispatchEvent(new Event("kingdomos:booted"));
-  }
+  initiateAutosave();
 }
 
 export type GenerationConfig = {
@@ -91,6 +82,7 @@ export async function generate(config?: GenerationConfig): Promise<void> {
     applyGraphSize(); // TODO: DOM change, not part of generation
 
     await GenerationPipeline.run({ graph: precreatedGraph });
+    Hatches.sync(); // drops the previous map's derived hatchings
     Options.persist();
 
     syncOptionInputs();
@@ -135,7 +127,7 @@ export const regenerateMap = debounce(async (config?: GenerationConfig | string)
   const shouldShowLoading = getPointsNumber(options.generation.graph.density) > 10000;
   shouldShowLoading && showLoading();
 
-  Dialog.closeAll("#worldConfigurator, #options3d");
+  Dialog.closeAll("#worldConfigurator, #options3d", { minimized: true });
   options.app.mode = null;
   resetZoom(1000);
   undraw();

@@ -1,17 +1,21 @@
 // Update an old map file to the current version
 
-import { min, select } from "d3";
+import Alea from "alea";
+import { extent, min, select } from "d3";
 import { IconPictures } from "@/controllers/icon-picker/pictures";
+import { isDrawable } from "@/controllers/political/emblems/drawability";
+import { DEFAULT_DEVELOPMENT } from "@/data/development";
 import { AddedLabels } from "@/model/annotations/added-labels";
 import { type Label, type LabelNameMode, Labels } from "@/model/annotations/labels-generator";
 import { type Measurer, Measurers, type MeasurerType } from "@/model/annotations/measurers-generator";
+import { DEAL_KINDS } from "@/model/economy/deals";
 import { Goods } from "@/model/economy/goods-generator";
 import { Markets } from "@/model/economy/markets-generator";
-import { Production } from "@/model/economy/production-generator";
+import { PROVISION_NEED } from "@/model/economy/state-orders";
 import type { GraphOverrides } from "@/model/graph/graph-override";
 import { Pack } from "@/model/graph/pack-generator";
 import type { Point } from "@/model/graph/voronoi";
-import { CustomIcons, IMAGE_FRAME } from "@/model/icons";
+import { CustomIcons, Icons, IMAGE_FRAME } from "@/model/icons";
 import { type EntityRef, MapEntities } from "@/model/map-entities";
 import { normalizeLegacyBurgGroupFilters } from "@/model/options/options-legacy";
 import type { MapData } from "@/model/options/options-schema";
@@ -20,22 +24,32 @@ import { type Feature, Features, LAKE_SUBTYPES, OCEAN_SUBTYPES } from "@/model/p
 import { Lakes } from "@/model/physical/lakes";
 import { Relief, type ReliefIcon, type ReliefIconType, type ReliefSet } from "@/model/physical/relief-generator";
 import { Rivers } from "@/model/physical/river-generator";
+import { Armoria } from "@/model/political/armoria";
 import { Burgs } from "@/model/political/burgs-generator";
 import { Emblems } from "@/model/political/emblems-generator";
+import type { Regiment } from "@/model/political/military-generator";
 import { Military } from "@/model/political/military-generator";
 import { Provinces } from "@/model/political/provinces-generator";
-import { States } from "@/model/political/states-generator";
+import { noFinance, type State, type StateFinance, States } from "@/model/political/states-generator";
 import { Zones } from "@/model/political/zones-generator";
 import { Cultures } from "@/model/society/cultures-generator";
+import { Development } from "@/model/society/development-generator";
 import { Religions } from "@/model/society/religions-generator";
+import { Dates } from "@/model/story/dates";
+import { Events } from "@/model/story/events";
+import { History } from "@/model/story/history-generator";
 import { getDefaultMarkerName, type Marker, Markers } from "@/model/story/markers-generator";
 import { Notes } from "@/model/story/notes";
 import { Styles } from "@/model/styles/styles";
+import { getHeightUnitRatio, heightToMeters } from "@/model/units";
 import { Hatches } from "@/renderers/hatches";
+import { getContourInterval } from "@/renderers/heightmap/heightmap-contours";
 import { getGroupStyle } from "@/renderers/labels/label-groups";
 import { type LayerId, Layers, type LayersState } from "@/renderers/layers";
 import {
   adoptLegacyIconSlots,
+  groupRiverStyles,
+  LEGACY_LAYER_CHILDREN,
   type LegacySvg,
   labelGroupFromLegacy,
   lakeGroupFromSvg,
@@ -47,11 +61,13 @@ import {
 } from "@/services/io/styles-legacy";
 import { StylePresetsService } from "@/services/style-presets";
 import { compareVersions } from "@/services/versioning";
+import type { Deal, Good } from "@/types/economy";
 import type { LegendItem } from "@/types/legend";
 import type { StylesData } from "@/types/styles";
 import { Dialog } from "@/ui/dialog/dialog";
 import { unique } from "@/utils/array-utils";
 import { sanitizeSvgIcon, scopeSvgIcon } from "@/utils/file-utils";
+import { SEA_LEVEL } from "@/utils/height-utils";
 import { t } from "@/utils/i18n";
 import { log } from "@/utils/logger";
 import { minmax, rn } from "@/utils/number-utils";
@@ -59,13 +75,6 @@ import { parsePathPoints } from "@/utils/path-utils";
 import { rw } from "@/utils/probability-utils";
 import { parseTransform, safeParseJSON } from "@/utils/string-utils";
 import { Csv } from "./csv";
-
-type LegacyBurgGroup = Omit<MapData["burgs"]["groups"][number], "biomes" | "states" | "cultures" | "religions"> & {
-  biomes?: number[] | string;
-  states?: number[] | string;
-  cultures?: number[] | string;
-  religions?: number[] | string;
-};
 
 const LEGACY_LAYER_IDS: Record<string, LayerId> = {
   toggleTexture: "texture",
@@ -140,6 +149,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
         name,
         color: colors[i] || defaultBiome?.color || "#999999",
         habitability: habitability[i] ?? defaultBiome?.habitability ?? 50,
+        development: defaultBiome?.development ?? 0,
         iconsDensity: defaultBiome?.iconsDensity ?? 0,
         icons: defaultBiome?.icons ?? [],
         cost: defaultBiome?.cost ?? 50,
@@ -198,8 +208,11 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
 
     // v1.0 added state relations, provinces, forms and full names
     selectInSvg("#viewbox").insert("g", "#borders").attr("id", "provs").attr("opacity", 0.6);
+    // these generators read state finances and development, which the v1.124.0 and v1.157.0 steps make
+    for (const state of pack.states) state.economy ??= noFinance();
+    pack.cells.development = new Uint8Array(0);
     States.collectStatistics();
-    States.generateCampaigns();
+    States.generatePastWars();
     States.generateDiplomacy();
     States.defineStateForms();
     Provinces.generate();
@@ -400,7 +413,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
 
   if (isOlderThan("1.3.0")) {
     // v1.3 added campaings data for all states
-    States.generateCampaigns();
+    States.generatePastWars();
 
     // v1.3 added militry layer
     selectInSvg("#viewbox")
@@ -412,6 +425,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
       .attr("box-size", 3)
       .attr("stroke", "#000")
       .attr("stroke-width", 0.3);
+    pack.deals = []; // no economy before v1.124.0, so nothing to equip from
     Military.generate();
   }
 
@@ -640,7 +654,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
     }
   }
 
-  if (isOlderThan("1.652.0")) {
+  if (isOlderThan("1.65.2")) {
     // remove style to unhide layers
     selectInSvg("#rivers").attr("style", null);
     selectInSvg("#borders").attr("style", null);
@@ -1166,29 +1180,12 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
 
     for (const state of pack.states) {
       if (!state) continue;
-      if (!state.i || state.removed) {
-        if (state.i === 0) {
-          state.salesTax = 0;
-          state.pollTax = 0;
-          state.treasury = 0;
-        }
-        continue;
-      }
-      const taxes = States.defineTaxRates(state);
-      state.salesTax = taxes.salesTax;
-      state.pollTax = taxes.pollTax;
-      state.treasury = 0;
+      const rates = state.i && !state.removed ? States.defineTaxRates(state) : {};
+      state.economy = { ...noFinance(), ...rates };
     }
 
     Goods.generate();
     Markets.generate();
-    Production.produce();
-    States.collectTaxes();
-  }
-
-  if (isOlderThan("1.127.0")) {
-    // goods visibility moved onto the good itself; default to showing the first good
-    if (pack.goods?.length && !pack.goods.some(good => good.visible)) pack.goods[0].visible = true;
   }
 
   if (isOlderThan("1.138.0")) {
@@ -1606,6 +1603,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
     for (const layer of Layers.all) {
       declared.add(layer.elementId);
       for (const child of layer.children) declared.add(child.id);
+      for (const id of LEGACY_LAYER_CHILDREN[layer.id] ?? []) declared.add(id);
     }
 
     const isEmpty = (group: SVGGElement) => group.childElementCount === 0;
@@ -1974,7 +1972,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
     // v1.154.0 derives symbol ids from the icon set directories: good-<name> is goods-<name>, uploads are custom-goods-<id>
     const goodIconId = (icon: string): string =>
       icon.replace(/^good-custom-/, "custom-goods-").replace(/^good-/, `${Goods.iconSet.id}-`);
-    for (const good of pack.goods ?? []) if (good.icon) good.icon = goodIconId(good.icon);
+    for (const good of options.map.goods) if (good.icon) good.icon = goodIconId(good.icon);
 
     // merging states kept the merged regiments' old state and could repeat an id; regiments are addressed by
     // their state and id since v1.154.0
@@ -1994,7 +1992,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
     const kept = new Set(CustomIcons.all.map(icon => icon.id));
     if (data[45]) adoptGoodsUploads(data[45]);
     adoptLegacyIconSlots([
-      ...(pack.goods ?? []),
+      ...options.map.goods,
       ...(pack.markers ?? []),
       ...(pack.states ?? []).flatMap(state => state?.military ?? []),
       ...options.map.military.units
@@ -2018,7 +2016,7 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
           const definition = findInSvg(`${type}COA${entity.i}`);
           // a removed entity is never drawn again, so its picture would only clutter the Custom icons
           const icon = entity.removed ? "" : legacyEmblemIcon(definition, pictures);
-          entity.coa = { icon, size: coa.size, x: coa.x, y: coa.y };
+          entity.coa = { icon, ...Emblems.placement(coa) };
           if (icon) used.add(icon);
         }
       }
@@ -2094,23 +2092,28 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
 
   if (isOlderThan("1.155.0")) {
     // v1.155.0 added tags to every taggable entity
-    const { states, provinces, cultures, religions, burgs, markers, rivers, routes, zones, features, goods } = pack;
+    const { states, provinces, cultures, religions, burgs, markers, rivers, routes, zones, features } = pack;
     const regiments = (states ?? []).flatMap(state => state?.military ?? []);
-    const tagged = [states, provinces, cultures, religions, burgs, markers, rivers, routes, zones, features, goods];
+    const tagged = [
+      states,
+      provinces,
+      cultures,
+      religions,
+      burgs,
+      markers,
+      rivers,
+      routes,
+      zones,
+      features,
+      options.map.goods
+    ];
     for (const entity of [...tagged, regiments].flat() as { tags?: unknown }[]) {
       if (entity && typeof entity === "object" && !Array.isArray(entity.tags)) entity.tags = [];
     }
 
     // v1.155.0 added state.tariffs
     for (const state of pack.states ?? []) {
-      if (!state) continue;
-      if (!Array.isArray(state.tariffs)) {
-        if (!state.i || state.removed) {
-          state.tariffs = [];
-        } else {
-          state.tariffs = States.defineTariffs(state);
-        }
-      }
+      if (state) ((state.economy ?? state) as Partial<StateFinance>).tariffs = States.defineTariffs(state); // flat unless the 1.124 step ran
     }
 
     // journeys take plain colors only since v1.155.0: a hatching keeps its color
@@ -2149,6 +2152,285 @@ async function migrateLegacyMap(mapVersion: string, data: string[], svg: LegacyS
       name,
       items: (data || "").split("|").filter(Boolean).map(toItem)
     }));
+  }
+
+  if (isOlderThan("1.157.0")) {
+    // v1.157.0 spaces contours in height units, not generator heights: keep about as many lines
+    const record = data[48] ? safeParseJSON(data[48]) : undefined;
+    const land = record?.heightmap?.groups?.landHeights?.options?.contours;
+    const ocean = record?.heightmap?.groups?.oceanHeights?.options?.contours;
+    const isLegacy = (contours?: { interval?: number }) => Number(contours?.interval) >= 1 && contours!.interval! <= 20;
+    if (isLegacy(land) || isLegacy(ocean)) {
+      const [low = SEA_LEVEL, high = SEA_LEVEL] = extent(grid.cells.h);
+      const ratio = getHeightUnitRatio();
+      // the old levels ran from sea level in steps of the interval, up to 100 or down to 0
+      if (isLegacy(land)) {
+        const count = Math.ceil((Math.min(high, 100) - SEA_LEVEL) / land.interval) - 1;
+        land.interval = getContourInterval(count, heightToMeters(high) * ratio);
+      }
+      if (isLegacy(ocean)) {
+        const count = Math.ceil((SEA_LEVEL - Math.max(low, 0)) / ocean.interval) - 1;
+        ocean.interval = getContourInterval(count, -heightToMeters(low) * ratio);
+      }
+    }
+
+    // v1.157.0 keeps regiments in population points, not people
+    const { scale } = options.map.units.population;
+    const toPoints = (regiment: Regiment) => {
+      regiment.a = (regiment.a || 0) / scale;
+      for (const unit of Object.keys(regiment.u ?? {})) regiment.u[unit] /= scale;
+      regiment.children?.forEach(toPoints);
+    };
+    // pre-1.3 maps got their regiments from the 1.3 step, already in points
+    if (!isOlderThan("1.3.0")) for (const state of pack.states ?? []) state.military?.forEach(toPoints);
+
+    // v1.157.0 draws rivers in style groups, as routes are: they all start in the default one
+    for (const river of pack.rivers ?? []) river.group ??= "regular";
+    if (record) {
+      groupRiverStyles(record);
+      data[48] = JSON.stringify(record);
+    }
+
+    // v1.157.0 draws Armoria API pictures as blazons where it can; the rest follow the API
+    const pictures = new Set<string>();
+    for (const entity of [...(pack.states ?? []), ...(pack.provinces ?? []), ...(pack.burgs ?? [])]) {
+      if (!entity?.coa || !("icon" in entity.coa)) continue;
+      const { icon } = entity.coa;
+      const blazon = Armoria.pictureCoa(CustomIcons.get(icon));
+      if (!blazon || !isDrawable(blazon)) continue;
+      entity.coa = { ...blazon, ...Emblems.placement(entity.coa) };
+      pictures.add(icon);
+    }
+    for (const icon of CustomIcons.all) {
+      if (icon.kind !== "image") continue;
+      const content = Armoria.migrateLink(icon.content);
+      if (pictures.has(icon.id) && !Object.keys(Icons.uses(icon.id)).length) CustomIcons.remove(icon.id);
+      else if (content !== icon.content) CustomIcons.update(icon.id, { content });
+    }
+
+    // v1.157.0 moves state finances to state.economy, with market fees, corruption and the budget
+    const FINANCE_KEYS = ["salesTax", "pollTax", "marketFee", "treasury", "tariffs"] as const;
+    for (const state of pack.states ?? []) {
+      if (!state) continue;
+      const legacy = state as State & Partial<StateFinance>;
+      const { salesTax = 0, pollTax = 0, tariffs = [], treasury = 0 } = legacy;
+      for (const key of FINANCE_KEYS) delete legacy[key];
+      // the v1.124.0 step sets it for older maps; the old treasury held one run's taxes
+      state.economy ??= { ...noFinance(), salesTax, pollTax, tariffs, collected: treasury, treasury };
+      state.economy.marketFee = States.defineMarketFee(state);
+      state.economy.budget = States.defineBudget(state, States.defineCorruption(state));
+      state.economy.adjustments ??= [];
+    }
+
+    // v1.157.0 charges carriage per good, adds development tiers and places deposits by count per good
+    for (const good of options.map.goods) {
+      good.carriage ??= Goods.getDefaultCarriage(good);
+      good.development ??= Goods.getDefaultDevelopment(good.name);
+    }
+    function migrateDeposits() {
+      const counts: number[] = [];
+      for (const goodId of pack.cells.good) counts[goodId] = (counts[goodId] || 0) + 1;
+      for (const good of options.map.goods as (Good & { chance?: number })[]) {
+        const count = counts[good.i] || 0;
+        if (good.chance && good.distribution)
+          good.deposits = count
+            ? [Math.max(1, Math.round(count * 0.75)), Math.max(1, Math.round(count * 1.25))]
+            : (Goods.getDefaultDeposits(good.name) ?? [1, 2]);
+        delete good.chance;
+      }
+    }
+    if (options.map.goods.some(good => "chance" in good)) migrateDeposits();
+
+    for (const burg of pack.burgs ?? []) delete (burg as { market?: number } | undefined)?.market;
+
+    /** v1.157.0 keeps each cell's technological development */
+    function addDevelopment() {
+      if (!pack.cells?.h || !pack.cultures || pack.cells.development?.length) return;
+      const biomes = Biomes.getDefault();
+      for (const biome of pack.biomes ?? []) if (biome) biome.development ??= biomes[biome.i]?.development ?? 0;
+      for (const culture of pack.cultures ?? [])
+        if (culture?.i && !culture.removed)
+          culture.development ??= Cultures.getDefaultDevelopment(culture.name) ?? DEFAULT_DEVELOPMENT;
+      Development.generate();
+    }
+    addDevelopment();
+
+    /** v1.157.0 sums a burg's trades by market, good and kind. Trade between markets has no burg */
+    function migrateEconomyRun() {
+      type LegacyDeal = {
+        seller: number;
+        sellerType: "burg" | "market";
+        buyer: number;
+        buyerType: "burg" | "market";
+        good: number;
+        units: number;
+        price: number;
+        tax?: number;
+        tariff?: number;
+      };
+      const goods = new Set(options.map.goods.map(good => good.i));
+      const markets = new Set(pack.markets?.map(market => market.i));
+      const isBurg = (id: number) => Boolean(pack.burgs?.[id]?.i && !pack.burgs[id].removed);
+
+      const legacy = (pack.deals ?? []) as unknown as LegacyDeal[];
+      const lastSale = legacy.findLastIndex(deal => deal.sellerType === "burg"); // burgs bought their needs after all had sold
+      const deals = new Map<string, Deal>();
+      legacy.forEach((deal, id) => {
+        if (deal.sellerType === deal.buyerType) return;
+        const selling = deal.sellerType === "burg";
+        const [burgId, marketId] = selling ? [deal.seller, deal.buyer] : [deal.buyer, deal.seller];
+        if (!isBurg(burgId) || !markets.has(marketId) || !goods.has(deal.good)) return;
+        const kind = selling ? DEAL_KINDS.sale : id < lastSale ? DEAL_KINDS.input : DEAL_KINDS.demand;
+        const key = `${burgId}-${marketId}-${deal.good}-${kind}`;
+        const summed = deals.get(key) ?? ([burgId, marketId, deal.good, kind, 0, 0, 0, 0, 0] as Deal);
+        const units = summed[4] + deal.units;
+        summed[5] = units ? (summed[4] * summed[5] + deal.units * deal.price) / units : 0;
+        summed[4] = units;
+        summed[6] += deal.tax || 0;
+        summed[7] += deal.tariff || 0;
+        deals.set(key, summed);
+      });
+      pack.deals = [...deals.values()];
+      for (const deal of pack.deals) {
+        deal[4] = rn(deal[4], 2);
+        deal[5] = rn(deal[5], 4);
+        deal[6] = rn(deal[6], 2);
+        deal[7] = rn(deal[7], 2);
+      }
+
+      for (const burg of pack.burgs ?? []) {
+        if (!burg?.i) continue;
+        const made: number[] = [];
+        for (const { goodId, units } of (burg.production ?? []) as unknown as { goodId?: number; units: number }[])
+          if (goodId !== undefined && goods.has(goodId)) made[goodId] = (made[goodId] || 0) + units;
+        burg.production = made.flatMap((units, goodId) => (units ? [[goodId, rn(units, 2)]] : []));
+      }
+
+      if (pack.cells?.i) pack.cells.prosperity ??= new Uint8Array(pack.cells.i.length); // rural days were not kept
+
+      // the old run kept no state spending: the army, court and infrastructure count as fully kept until the next run
+      for (const state of pack.states ?? []) {
+        if (!state?.i || state.removed) continue;
+        const people = (state.urban || 0) + (state.rural || 0);
+        const { spent } = state.economy;
+        spent.military = Military.getUpkeepNeed(state.i);
+        spent.court = rn(PROVISION_NEED.court * people, 2);
+        spent.infrastructure = rn(PROVISION_NEED.infrastructure * people, 2);
+      }
+    }
+    migrateEconomyRun();
+  }
+
+  if (isOlderThan("1.159.0")) {
+    // v1.159.0 keeps wars, alliances and vassalages as events and retires the Relations history
+    migrateHistory();
+    function migrateHistory(): void {
+      const { year } = options.map.lore.calendar;
+      const random = Alea(`${options.map.seed}:history:update`);
+      const states = (pack.states ?? []) as (State & { campaigns?: LegacyCampaign[] })[];
+      const living = states.filter(state => state.i && !state.removed);
+      const age = () => Math.max(1, Math.round(5 + random() * 60));
+
+      const campaigns = new Map<string, LegacyCampaign>();
+      for (const state of states) {
+        for (const campaign of state.campaigns ?? []) {
+          const key = [campaign.name, campaign.start, campaign.attacker, campaign.defender].join("|");
+          if (!campaigns.has(key)) campaigns.set(key, campaign);
+        }
+        delete state.campaigns;
+      }
+      const isLiving = (id: number) => Boolean(id && states[id] && !states[id].removed);
+      const relation = (a: number, b: number) => (isLiving(a) && isLiving(b) ? states[a].diplomacy?.[b] : undefined);
+
+      const past = [...campaigns.values()]
+        .filter(campaign => campaign.end !== undefined)
+        .sort((a, b) => a.start - b.start || a.name.localeCompare(b.name) || a.attacker - b.attacker);
+      const kept = History.pick(past, History.sampleSize(living.length), random).sort((a, b) => a.start - b.start);
+      const ongoing = [...campaigns.values()].filter(campaign => campaign.end === undefined);
+
+      for (const campaign of [...kept, ...ongoing]) {
+        const { name, start, attacker, defender } = campaign;
+        // old versions left a war going on after peace: one whose leaders are no longer at war is over by now
+        const over = campaign.end === undefined && relation(attacker, defender) !== "Enemy";
+        const end = over ? year : campaign.end;
+        const attackers = [attacker];
+        const defenders = defender ? [defender] : [];
+        if (end === undefined && defender)
+          for (const state of living) {
+            if (state.i === attacker || state.i === defender) continue;
+            const [againstAttacker, againstDefender] = [relation(state.i, attacker), relation(state.i, defender)];
+            if (againstAttacker === "Enemy" && againstDefender !== "Enemy") defenders.push(state.i);
+            if (againstDefender === "Enemy" && againstAttacker !== "Enemy") attackers.push(state.i);
+          }
+        Events.add({
+          type: "war",
+          name,
+          start: Dates.ofYear(start),
+          ...(end !== undefined && { end: Dates.ofYear(Math.max(end, start)) }),
+          attackers,
+          defenders,
+          tags: ["war"],
+          auto: true
+        });
+      }
+
+      for (const state of living) {
+        state.diplomacy?.forEach((value, other) => {
+          if (other <= state.i && value !== "Vassal") return;
+          const atWar = Events.list({ type: "war", ongoing: true, state: state.i, against: other }).length > 0;
+          if (value === "Enemy" && !atWar && isLiving(other)) {
+            Events.add({
+              type: "war",
+              name: Events.pairName(state.i, other, "War"),
+              start: Dates.ofYear(year - age()),
+              attackers: [state.i],
+              defenders: [other],
+              tags: ["war"],
+              auto: true
+            });
+          }
+          const held = Events.list({ type: "vassalage", ongoing: true }).some(
+            event => event.vassal === state.i && event.suzerain === other
+          );
+          if (value === "Vassal" && isLiving(other) && !held)
+            Events.add({
+              type: "vassalage",
+              name: `${state.name} under ${states[other].name}`,
+              start: Dates.ofYear(year - age()),
+              suzerain: other,
+              vassal: state.i,
+              tags: ["vassalage"],
+              auto: true
+            });
+        });
+      }
+
+      const chronicle = (states[0]?.diplomacy ?? []) as unknown[];
+      const entries = chronicle.filter((entry): entry is string[] => Array.isArray(entry) && entry.length > 0);
+      if (entries.length) {
+        const escapeText = (text: string) =>
+          String(text)
+            .replace(/&(?!#?\w+;)/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+        const note = entries
+          .map(
+            ([title, ...lines]) =>
+              `<p><b>${escapeText(title)}</b>${lines.map(line => `<br>${escapeText(line)}`).join("")}</p>`
+          )
+          .join("");
+        const present = Dates.ofYear(year);
+        Events.add({
+          type: "custom",
+          name: "Relations history",
+          start: present,
+          end: present,
+          tags: ["relations"],
+          note
+        });
+      }
+      if (states[0]) delete states[0].diplomacy;
+    }
   }
 }
 
@@ -2335,7 +2617,8 @@ export function migrateLegacySettings(mapVersion: string, data: string[]): void 
     for (const unit of migrated.military.units) {
       if (!unit || typeof unit !== "object") continue;
       if (!unit.icon) unit.icon = icons[unit.type] ?? "⚔️";
-      if (unit.power === undefined) unit.power = unit.crew;
+      const old = unit as { power?: number; crew: number; attack?: number }; // a single power, split into traits on restore
+      if (old.power === undefined && old.attack === undefined) old.power = old.crew;
     }
   }
 
@@ -2350,4 +2633,19 @@ export function migrateLegacySettings(mapVersion: string, data: string[]): void 
     const count = counts.find(count => rn(Math.sqrt((width * height) / count), 2) === graph?.spacing);
     return count ?? (Array.isArray(graph?.points) && graph.points.length ? graph.points.length : 10000);
   }
+}
+
+type LegacyBurgGroup = Omit<MapData["burgs"]["groups"][number], "biomes" | "states" | "cultures" | "religions"> & {
+  biomes?: number[] | string;
+  states?: number[] | string;
+  cultures?: number[] | string;
+  religions?: number[] | string;
+};
+
+interface LegacyCampaign {
+  name: string;
+  start: number;
+  end?: number;
+  attacker: number;
+  defender: number;
 }

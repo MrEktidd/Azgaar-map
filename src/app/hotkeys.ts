@@ -1,5 +1,4 @@
 import { hideOptions, toggleOptions } from "@/app/chrome/options-panel";
-import { isKingdomOSAtlas, isAtlasBrowsingShortcut } from "@/app/kingdomos-mode";
 import { Controllers } from "@/controllers";
 import { Layers } from "@/renderers/layers";
 import { Services } from "@/services";
@@ -9,7 +8,6 @@ import { changeMapZoom, panMap, resetZoom, setMapZoom } from "@/ui/map/zoom";
 import { t } from "@/utils/i18n";
 import { findEl } from "@/utils/node-utils";
 import { minmax } from "@/utils/number-utils";
-import { showInfo } from "./chrome/app-info";
 import { getLayerByShortcut } from "./chrome/tabs/layers-tab";
 import { regeneratePrompt } from "./lifecycle";
 
@@ -18,12 +16,6 @@ document.addEventListener("keydown", handleKeydown);
 document.addEventListener("keyup", handleKeyup);
 
 function handleKeydown(event: KeyboardEvent): void {
-  if (isKingdomOSAtlas() && !isAtlasBrowsingShortcut(event)) {
-    // Do not invoke Azgaar's generator, importer, file saves or editor hotkeys.
-    if (["F2","F6","F9","Delete"].includes(event.code) ||
-        ((event.ctrlKey || event.metaKey) && ["KeyS","KeyO"].includes(event.code))) event.preventDefault();
-    return;
-  }
   if (!allowHotkeys()) return; // in some cases (e.g. in a textarea) hotkeys are not allowed
 
   const { code, ctrlKey, metaKey, altKey, shiftKey } = event;
@@ -35,10 +27,10 @@ function handleKeydown(event: KeyboardEvent): void {
   if (altKey && !ctrlKey && !shiftKey) event.preventDefault(); // disallow plain alt key combinations
   if (ctrlKey && ["KeyS", "KeyC"].includes(code)) event.preventDefault(); // disallow CTRL + S and CTRL + C
   if (["F1", "F2", "F6", "F9", "Tab"].includes(code)) event.preventDefault(); // disallow default Fn and Tab
+  if (isBattleSpace(event)) event.preventDefault(); // a focused button is not pressed by it
 }
 
 function handleKeyup(event: KeyboardEvent): void {
-  if (isKingdomOSAtlas() && !isAtlasBrowsingShortcut(event)) return;
   if (!allowHotkeys()) return; // in some cases (e.g. in a textarea) hotkeys are not allowed
 
   event.stopPropagation();
@@ -52,14 +44,15 @@ function handleKeyup(event: KeyboardEvent): void {
   const layer = getLayerByShortcut(code);
   const brush = getVisibleBrush();
 
-  if (code === "Space") openOmnibar(event);
-  else if (code === "F1") showInfo();
+  if (isBattleSpace(event)) findEl("battleRun")?.click();
+  else if (code === "Space") openOmnibar(event);
+  else if (code === "F1") Services.ReleaseNotes.open();
   else if (code === "F2") regeneratePrompt();
   else if (code === "F6") Services.Save.toStorage();
   else if (code === "F9") Services.Load.quickLoad();
   else if (code === "Tab") toggleOptions(event);
   else if (code === "Escape") {
-    Dialog.closeAll();
+    Dialog.closeAll(undefined, { byEscape: true });
     hideOptions();
   } else if (code === "Delete") removeElementOnKey();
   else if (code === "KeyO" && findEl("canvas3d")) Controllers.View3d.toggleOptions();
@@ -91,6 +84,7 @@ function handleKeyup(event: KeyboardEvent): void {
   else if ((shift || altShift) && code === "KeyG") Controllers.GoodsEditor.open();
   else if ((shift || altShift) && code === "KeyJ") Controllers.JourneysOverview.open();
   else if ((shift || altShift) && code === "KeyW") Controllers.WrapTool.open();
+  else if ((shift || altShift) && code === "KeyX") Controllers.DevelopmentEditor.open();
   else if ((shift || altShift) && code === "Equal" && !brush) Controllers.MeasurersEditor.open();
   else if (key === "!") Controllers.BurgCreator.toggle();
   else if (key === "@") Controllers.LabelCreator.toggle();
@@ -137,6 +131,11 @@ function isBrowsingKey({ code, key, ctrlKey, metaKey, altKey, shiftKey }: Keyboa
   if (BROWSING_CODES.includes(code)) return true;
   if (/^[\d=+-]$/.test(key)) return !(shiftKey && code === "Equal"); // Shift + Equal opens the Measurers Editor
   return !shiftKey && !!getLayerByShortcut(code);
+}
+
+/** A plain Space while the battle screen is open starts or pauses the battle */
+function isBattleSpace({ code, ctrlKey, metaKey, altKey, shiftKey }: KeyboardEvent): boolean {
+  return code === "Space" && !ctrlKey && !metaKey && !altKey && !shiftKey && Dialog.isOpen("battleScreen");
 }
 
 // only a plain Space with nothing focused: a focused control keeps its own Space, a modified Space is not ours,

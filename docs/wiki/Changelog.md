@@ -12,10 +12,60 @@ Check out [Dev board](https://github.com/users/Azgaar/projects/3/views/1?sumFiel
 
 Current version of the Fantasy Map Generator is the latest `master` branch. You can download it here: https://github.com/Azgaar/Fantasy-Map-Generator/archive/refs/heads/master.zip. Also see [the wiki](https://github.com/Azgaar/Fantasy-Map-Generator/wiki/Q&A#can-i-use-the-generator-offline).
 
-**Unreleased**:
+**[1.159.0](https://github.com/Azgaar/Fantasy-Map-Generator/releases/tag/v1.159.0) - 2026-11-23**:
 
+- Battle Simulator: animated battles on the map's ground, fought by battalions led by generals
+- Battle Simulator: tactics, field works, sieges, landings, weather, day and night
+- Battle Simulator: orders to battalions or a whole side, before and during the battle
+- Battle Simulator: export a battle as GIF, animated SVG or battle report
+- Chronicle: the map's history of wars, battles, alliances and vassalages, replaces Relations history
+- Chronicle: rewatch battles
+- Military units: attack, defense, speed, range and morale parameters
+- Military units editor: sortable table with optional columns
+- Goods Editor: deposit distribution function UX improvement
+- Goods Editor: control deposit by min/max population
+- Goods Editor: control deposit clustering
+
+**[1.158.0](https://github.com/Azgaar/Fantasy-Map-Generator/releases/tag/v1.158.0) - 2026-11-12**:
+
+- Autosafe slots
+- Style: zoom size option for labels, markers and burg icons
+- Economy: tariffs and embargoes follow the burg's state
+- Economy: optional deposit yield multiplier
+- Economy: download the economy overview as CSV
+- Military: recalculate forces of a single state
+- Military: unit changes update troops without regenerating regiments
+- Limitation Picker: sort items alphabetically
+
+**[1.157.0](https://github.com/Azgaar/Fantasy-Map-Generator/releases/tag/v1.157.0) - 2026-11-09**:
+
+- Development: technology level of every cell
+- Zones and markers driven by the economy
+- Economy: prices follow demand and supply
+- Economy: most developed burgs trade first
+- Economy: prosperity of burgs, provinces and states
+- Economy: state budgets, corruption and stability
+- Economy: state and province overview
+- Economy: army strength depends on upkeep
+- Goods: your goods carry over to new maps
+- Trade: traffic sublayer
+- Military: regiments moved to frontlines
+- Rivers: tributaries bend gently into the downstream flow
+- River style groups: regular, frozen, dry, lava and custom
+- Emblems: Armoria pictures in older maps become COAs where possible
+- The tour button on the map is removed: start the tour from the update window or the About tab
+- Update window: the latest releases info; F1 opens it again
+- Image Converter: fit, zoom and move the image before converting it
+- Measurers, regiment controls and editing handles keep their size on zoom
+- Heightmap: contours are spaced in round height units
+- Heightmap: elevation labels
+- Trade animation follows edited and custom routes
+- Hovering a cut value shows its text in the tooltip
+- Editors: cut too long column names
 - Options: the interface size slider no longer jumps while dragged
 - Military units: the limit picker stays on screen with long lists
+
+# Releases
 
 **[1.156.0](https://github.com/Azgaar/Fantasy-Map-Generator/releases/tag/v1.156.0) - 2026-10-25**:
 
@@ -24,8 +74,6 @@ Current version of the Fantasy Map Generator is the latest `master` branch. You 
 - Migration: jQuery is no longer used
 - Loading draws the map from its data; the stored SVG is read only to update older maps
 - Legend boxes are saved as map data
-
-# Releases
 
 **[1.155.0](https://github.com/Azgaar/Fantasy-Map-Generator/releases/tag/v1.155.0) - 2026-10-23**:
 

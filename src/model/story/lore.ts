@@ -1,6 +1,7 @@
 // The map's lore in `options.map.lore`: its name, calendar and the author's description. See docs/architecture/configuration.md
 import { Names } from "@/model/society/names-generator";
 import { requireName } from "@/utils/validation-utils";
+import { Events } from "./events";
 
 class LoreModel {
   /** Rename the map; files it is downloaded as take the name */
@@ -11,7 +12,10 @@ class LoreModel {
   /** Set the current year, a whole number that may be negative; history and battle reports are dated by it */
   setYear(year: number): void {
     if (typeof year !== "number" || !Number.isFinite(year)) throw new Error("The year must be a number");
-    options.map.lore.calendar.year = Math.round(year);
+    const { calendar } = options.map.lore;
+    const shift = Math.round(year) - calendar.year;
+    calendar.year += shift;
+    Events.shiftYears(shift);
   }
 
   /** Set the era the current year belongs to and its short form, such as "Winter Era" and "WE"; without one the short form is abbreviated from the era */

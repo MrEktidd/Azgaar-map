@@ -20,7 +20,8 @@ const STATE_LABELS: Record<string, string> = {
   undone: t("Undone"),
   discarded: t("Discarded")
 };
-const MONEY_FIELDS = new Set(["treasury", "pollTax"]);
+const MONEY_FIELDS = new Set(["treasury", "pollTax", "marketFee"]);
+const unnest = (field: string) => field.replace(/^economy\./, ""); // a state's taxes read as its own fields
 // bookkeeping that operations keep in sync, shown only when a change has nothing else
 const DERIVED_FIELDS = new Set(["pole", "center", "cells", "neighbors"]);
 // what an added entity is shown with, beside its name
@@ -172,7 +173,6 @@ class ProposalCardView {
 
   /** A field's label as the user reads it */
   private fieldLabel(row: ChangeRow): string {
-    if (this.isChronicle(row)) return "Entries";
     if (row.key === "style") {
       // "ocean.groups.base.attrs.fill" → "Ocean · Base · Fill"
       const [element, ...rest] = row.field.split(".");
@@ -190,7 +190,7 @@ class ProposalCardView {
     return (
       FIELD_LABELS[row.field] ??
       capitalize(
-        row.field
+        unnest(row.field)
           .replace(/\./g, " ")
           .replace(/([a-z])([A-Z])/g, "$1 $2")
           .toLowerCase()
@@ -200,7 +200,8 @@ class ProposalCardView {
 
   /** A value as the app shows it: people, money and names rather than stored points and ids; null for none */
   private valueText(row: ChangeRow, value: unknown): string | null {
-    const { key, field } = row;
+    const { key } = row;
+    const field = unnest(row.field);
     if (value === undefined || value === null || value === "") return null;
     const type = key.slice(0, key.indexOf(":"));
     if (typeof value === "number") {
@@ -209,18 +210,19 @@ class ProposalCardView {
       if (field === "urban") return si(getPeople(0, value));
       if (MONEY_FIELDS.has(field) || (field === "value" && type === "good")) return formatPrice(value);
       if (field === "salesTax") return `${rn(value * 100, 2)}%`;
+      if (field.startsWith("budget.")) return `${value}%`;
       if ((field === "capital" || field === "port") && type === "burg") return value ? "yes" : "no";
       if (field === "area") return `${si(getArea(value))} ${getAreaUnit()}`;
       const idType = MapEntities.referenceType(type, field);
       if (idType) return this.entityName(`${idType}:${value}`) || String(value);
     }
-    if (Array.isArray(value)) return this.isChronicle(row) ? String(value.length) : plural(value.length, "item");
+    if (Array.isArray(value)) return plural(value.length, "item");
     const shown = typeof value === "string" ? value : JSON.stringify(value);
     return shown.length > 80 ? `${shown.slice(0, 80)}…` : shown;
   }
 
   private entityLabel(row: ChangeRow): string {
-    return this.isChronicle(row) ? "Chronicle" : row.entity;
+    return row.entity;
   }
 
   /** The main fields of an added entity, as [label, value] */
@@ -234,10 +236,9 @@ class ProposalCardView {
     });
   }
 
-  /** Items an append row adds: chronicle entries by their titles */
+  /** Items an append row adds */
   private addedText(row: ChangeRow): string {
-    const items = row.after as unknown[];
-    return this.isChronicle(row) ? items.map(entry => (entry as string[])[0]).join(", ") : plural(items.length, "item");
+    return plural((row.after as unknown[]).length, "item");
   }
 
   /** The icon of an entity that has one, as the row holds it or the map does */
@@ -263,10 +264,6 @@ class ProposalCardView {
     template.innerHTML = note;
     for (const image of template.content.querySelectorAll("img")) image.replaceWith(`[${image.alt || "image"}]`);
     return `<div class="assistantNotePreview">${template.innerHTML}</div>`;
-  }
-
-  private isChronicle({ key, field }: ChangeRow): boolean {
-    return key === "state:0" && field === "diplomacy";
   }
 
   /** Chats render before a map exists too */

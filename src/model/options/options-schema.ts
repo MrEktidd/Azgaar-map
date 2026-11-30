@@ -1,13 +1,17 @@
 // All app configuration options, options.map saved to `.map` file as settings; docs/architecture/configuration.md
 
 import { z } from "zod";
+import { BATTLE_SPEEDS, MAX_FORTUNE, PAUSE_EVENTS, type PauseEvent } from "@/data/battle-options";
 import { CULTURE_SETS } from "@/data/culture-sets";
 import { MAX_DENSITY, MIN_DENSITY } from "@/data/graph-density";
 import { LANGUAGE_CODES } from "@/data/languages";
 import { MAX_JITTER, SAMPLINGS } from "@/model/graph/lattice";
 import { Icons } from "@/model/icons";
+import { upgradeLegacyMilitaryUnit } from "@/model/political/military-units";
 import type { LayerId } from "@/renderers/layers";
-import { log } from "@/utils/logger";
+import type { Good } from "@/types/economy";
+import type { HeraldicEmblem } from "@/types/emblems";
+import { DEBUG_MODES, log } from "@/utils/logger";
 import { count, degrees, hexColor, ids, nonNegative, percent, positive, ratio } from "@/utils/schema-utils";
 
 /** the map edit modes: while one is on, other editors, saving and regeneration stay off */
@@ -65,20 +69,29 @@ const burgGroup = z.strictObject({
   preview: z.string().optional()
 });
 
-const militaryUnit = z.strictObject({
-  icon: z.string(),
-  name: z.string(),
-  rural: nonNegative,
-  urban: nonNegative,
-  crew: positive,
-  power: nonNegative,
-  type: z.string(),
-  separate: z.number().int(),
-  biomes: ids,
-  states: ids,
-  cultures: ids,
-  religions: ids
-});
+/** a unit saved before v1.159.0 has a single power */
+const militaryUnit = z.preprocess(
+  upgradeLegacyMilitaryUnit,
+  z.strictObject({
+    icon: z.string(),
+    name: z.string(),
+    rural: nonNegative,
+    urban: nonNegative,
+    crew: positive,
+    attack: nonNegative,
+    defense: nonNegative,
+    speed: nonNegative,
+    range: nonNegative,
+    morale: nonNegative,
+    type: z.string(),
+    separate: z.number().int(),
+    biomes: ids,
+    states: ids,
+    cultures: ids,
+    religions: ids,
+    goods: ids
+  })
+);
 
 const transport = z.strictObject({
   i: z.number().int(),
@@ -93,7 +106,8 @@ export const customIcon = z.strictObject({
   id: z.string().regex(/^custom-[\w-]+$/),
   kind: z.enum(["svg", "image"]),
   content: z.string(),
-  viewBox: z.string().refine(viewBox => Icons.parseFrame(viewBox) !== null)
+  viewBox: z.string().refine(viewBox => Icons.parseFrame(viewBox) !== null),
+  coa: z.custom<HeraldicEmblem>(value => z.looseObject({ t1: z.string() }).safeParse(value).success).optional()
 });
 
 /** a broken icon is dropped on its own, so it never costs the map its other icons; absent in older maps */
@@ -103,6 +117,20 @@ const customIcons = z.preprocess(value => {
   if (valid.length < value.length) log.warn(`Dropped ${value.length - valid.length} invalid custom icon(s)`);
   return valid;
 }, z.array(customIcon));
+
+const good = z.custom<Good>(value => z.looseObject({ i: z.number().int(), name: z.string() }).safeParse(value).success);
+
+/** a broken good is dropped on its own; absent in older maps, which keep goods outside the settings */
+const goods = z.preprocess(
+  value => (Array.isArray(value) ? value.filter(item => good.safeParse(item).success) : []),
+  z.array(good)
+);
+
+/** absent in older maps, which take the defaults */
+const eras = z.preprocess(
+  value => value ?? [],
+  z.array(z.strictObject({ level: z.number().int().min(1).max(100), name: z.string().min(1) }))
+);
 
 /** read at render time to build every feature outline */
 const coastlineSettings = z.strictObject({
@@ -164,6 +192,7 @@ const units = z.strictObject({
   area: z.strictObject({ unit: z.string() }),
   height: z.strictObject({ unit: z.string(), exponent: positive }),
   temperature: z.strictObject({ unit: z.string() }),
+  money: z.strictObject({ unit: z.string() }),
   population: z.strictObject({
     scale: positive,
     urbanization: z.strictObject({ rate: nonNegative, density: positive })
@@ -174,6 +203,64 @@ const units = z.strictObject({
  * The map's own configuration, and the whole of what a `.map` file stores in its settings block.
  * Saving writes this object and loading replaces it, so the two are the same shape by construction
  */
+type PauseFlags = Record<PauseEvent, z.ZodBoolean>;
+const between = (min: number, max: number) => z.number().int().min(min).max(max);
+const battleSpeed = z.number().refine(speed => BATTLE_SPEEDS.includes(speed));
+const battleCamera = z.enum(["follow", "field"]);
+
+/** the numbers a battle is fought with, stored in its log too */
+export const battleSettings = z
+  .strictObject({
+    maxBattalions: between(10, 200),
+    minBattalions: between(2, 40),
+    maxRounds: between(25, 1800),
+    lullRounds: between(3, 60),
+    orderRounds: between(1, 60),
+    planTicks: between(30, 1200),
+    fortune: z.number().min(0).max(MAX_FORTUNE)
+  })
+  .refine(({ maxBattalions, minBattalions }) => minBattalions <= maxBattalions, {
+    message: "simulation.minBattalions must not exceed maxBattalions"
+  });
+
+/** the battle screen's choices; the simulation numbers are copied into each battle when it is set up */
+const battle = z.strictObject({
+  view: z.strictObject({ camera: battleCamera, speed: battleSpeed, log: z.boolean() }),
+  rendering: z.strictObject({
+    relief: z.enum(["hachures", "contours", "none"]),
+    shade: z.boolean(),
+    light: z.boolean(),
+    heights: z.boolean(),
+    woods: z.boolean(),
+    props: z.boolean(),
+    labels: z.boolean(),
+    colors: z.enum(["sides", "states"]),
+    icons: z.boolean(),
+    flags: z.boolean(),
+    health: z.boolean(),
+    fallen: z.enum(["fade", "outline"]),
+    arrows: z.boolean(),
+    fire: z.boolean(),
+    missiles: z.boolean(),
+    clashes: z.boolean(),
+    weather: z.boolean(),
+    title: z.boolean(),
+    scale: z.boolean(),
+    north: z.boolean()
+  }),
+  playback: z.strictObject({
+    step: z.enum(["tick", "round"]),
+    pause: z.strictObject(Object.fromEntries(PAUSE_EVENTS.map(event => [event, z.boolean()])) as PauseFlags)
+  }),
+  simulation: battleSettings,
+  export: z.strictObject({
+    format: z.enum(["gif", "svg", "report"]),
+    quality: z.enum(["low", "medium", "high"]),
+    speed: battleSpeed,
+    camera: battleCamera
+  })
+});
+
 export const mapSchema = z.strictObject({
   seed: z.string(),
   graph: z.strictObject({ width: positive, height: positive, points: positive, sampling, jitter }),
@@ -187,7 +274,9 @@ export const mapSchema = z.strictObject({
   labels: z.strictObject({ groups: z.array(labelGroup) }),
   military: z.strictObject({ units: z.array(militaryUnit) }),
   transports: z.array(transport),
+  eras,
   customIcons,
+  goods,
   coastline: coastlineSettings,
   relief: z.strictObject({ rules: z.array(reliefRule) }),
   viewOnly: z.boolean().optional()
@@ -240,6 +329,7 @@ export const optionsSchema = z.strictObject({
       viewportRedraw: z.enum(["continuous", "settled"])
     }),
     onLoad: z.enum(["random", "lastSaved"]), // what the app does with no map asked for
+    debug: z.array(z.enum(DEBUG_MODES)), // diagnostics on: they may draw or record more, never change the map file
     language: z.union([z.literal(""), z.enum(LANGUAGE_CODES)]), // the interface language, "" follows the browser
     zoomExtent: z.strictObject({ min: positive, max: positive }).refine(({ min, max }) => min <= max, {
       message: "zoomExtent.min must not exceed max"
@@ -261,7 +351,6 @@ export const optionsSchema = z.strictObject({
     }),
     trade: z.strictObject({
       animation: z.strictObject({
-        displayType: z.enum(["local", "global", "both"]),
         concurrent: count.positive(),
         duration: positive,
         landDurationModifier: nonNegative,
@@ -291,7 +380,8 @@ export const optionsSchema = z.strictObject({
       erosionStrength: nonNegative,
       erosionRiverDepth: nonNegative,
       erosionOctaves: count
-    })
+    }),
+    battle
   })
 });
 
@@ -335,6 +425,7 @@ export const pinSchemas: Record<string, z.ZodType> = {
   heightUnit: units.shape.height.shape.unit,
   heightExponent: units.shape.height.shape.exponent,
   temperatureScale: units.shape.temperature.shape.unit,
+  moneyUnit: units.shape.money.shape.unit,
   populationRate: units.shape.population.shape.scale,
   urbanization: units.shape.population.shape.urbanization.shape.rate,
   urbanDensity: units.shape.population.shape.urbanization.shape.density
