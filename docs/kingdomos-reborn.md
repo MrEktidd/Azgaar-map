@@ -54,3 +54,6 @@ The native dialog manager accepts a generic optional top viewport reservation, s
 
 ## Empires release identification
 Empires starts independent alpha versioning at 0.4.1 (the persistent ruler campaign and dialog fixes). `src/game/version.json` is the release number; Vite stamps it plus the short GitHub commit SHA directly into the loading HTML and the in-game header reads the same label. The upstream FMG version remains unchanged. Every CI source revision has a distinct build label even if the semantic version is unchanged. Local builds are marked local. Both Empires URLs show the version while standalone FMG hides it. The dialog regression test dispatches pointer events from its grip, matching the native drag handler and fixing the Document/Element TypeScript error.
+
+## Onboarding terrain regression
+The 10-cell setup milestone now also requires an actually eligible settlement site before automatically changing from painting to settlement placement. If the territory is unsuitable, the guide requests additional expansion. The browser test selects a viable founding region, deliberately expands toward a suitable nonadjacent cell, and uses native camera focus rather than fixed screen margins to place the second burg. Gameplay placement restrictions remain intact. Static release tests accept local build labels as well as CI revision labels.

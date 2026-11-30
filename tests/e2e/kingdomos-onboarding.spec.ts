@@ -9,14 +9,21 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await page.getByRole("button", { name: "Start fresh frontier" }).click();
   await expect(page.getByRole("heading",{name:"Place a capital"})).toBeVisible();
 
+  // Choose a viable founding region, not just the first visible land polygon.
   const capital = await page.evaluate(() => {
     const m = document.querySelector<SVGGElement>("#viewbox")!.getScreenCTM()!;
     const { cells } = pack;
     for (const i of cells.i) {
       if (cells.h[i] < 20 || cells.state[i] || cells.c[i].filter(j=>cells.h[j]>=20).length < 4) continue;
+      const nearby=new Set(cells.c[i]);
+      const site=cells.c[i].flatMap(j=>cells.h[j]>=20?cells.c[j]:[]).find(j=>j!==i&&!nearby.has(j)&&cells.h[j]>=20&&!cells.state[j]&&(cells.pop[j]>0||cells.s[j]>0||cells.good[j]>0));
+      if(site===undefined)continue;
+      const connected=new Set<number>([i]);const queue=[i];
+      for(let k=0;k<queue.length&&connected.size<24;k++)for(const j of cells.c[queue[k]])if(cells.h[j]>=20&&!cells.state[j]&&!connected.has(j)){connected.add(j);queue.push(j);}
+      if(connected.size<24)continue;
       const [x,y] = cells.p[i];
       const p = new DOMPoint(x,y).matrixTransform(m);
-      if (p.x > 240 && p.x < innerWidth - 300 && p.y > 150 && p.y < innerHeight - 300 && document.getElementById("map")?.contains(document.elementFromPoint(p.x,p.y))) return {x:p.x,y:p.y};
+      if (p.x > 240 && p.x < innerWidth - 300 && p.y > 150 && p.y < innerHeight - 300 && document.getElementById("map")?.contains(document.elementFromPoint(p.x,p.y))) return {x:p.x,y:p.y,site};
     }
     throw new Error("No suitable visible cell");
   });
@@ -36,29 +43,41 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await expect(page.locator("#ko-preview polygon").first()).toBeAttached();
   await page.mouse.click(border.x,border.y);
   await expect.poll(()=>page.evaluate(id=>pack.states[id].cells,state)).toBeGreaterThanOrEqual(4);
-  for(let attempt=0;attempt<8;attempt++){
-    if(await page.evaluate(id=>(pack.states[id].cells??0)>=10,state))break;
-    const p=await page.evaluate(id=>{
-      const m=document.querySelector<SVGGElement>("#viewbox")!.getScreenCTM()!;
-      for(const i of pack.cells.i){
-        if(pack.cells.h[i]<20||pack.cells.state[i]||!pack.cells.c[i].some(j=>pack.cells.state[j]===id))continue;
-        const [x,y]=pack.cells.p[i],p=new DOMPoint(x,y).matrixTransform(m);
+  // Claim toward a preselected viable site. The map may be a narrow coast or a
+  // mountain region, so neither 10 arbitrary cells nor fixed screen margins are reliable.
+  for(let attempt=0;attempt<16;attempt++){
+    if(await page.getByRole("heading",{name:"Place a settlement"}).isVisible())break;
+    const p=await page.evaluate(({id,site})=>{
+      const {cells}=pack;
+      const distance=new Map<number,number>([[site,0]]),queue=[site];
+      for(let k=0;k<queue.length;k++){
+        const i=queue[k];if(distance.get(i)!>=20)continue;
+        for(const j of cells.c[i])if(cells.h[j]>=20&&(!cells.state[j]||cells.state[j]===id)&&!distance.has(j)){distance.set(j,distance.get(i)!+1);queue.push(j);}
+      }
+      const candidates=Array.from(cells.i).filter(i=>cells.h[i]>=20&&!cells.state[i]&&cells.c[i].some(j=>cells.state[j]===id));
+      candidates.sort((a,b)=>(distance.get(a)??Infinity)-(distance.get(b)??Infinity));
+      for(const i of candidates){
+        const [x,y]=cells.p[i];(window as any).FMG.zoomTo(x,y,6,0);
+        const p=new DOMPoint(x,y).matrixTransform(document.querySelector<SVGGElement>("#viewbox")!.getScreenCTM()!);
         if(document.getElementById("map")?.contains(document.elementFromPoint(p.x,p.y)))return {x:p.x,y:p.y};
-      }throw Error("No visible frontier");
-    },state);
+      }
+      throw Error("No reachable clickable frontier");
+    },{id:state,site:capital.site});
+    const before=await page.evaluate(id=>pack.states[id].cells,state);
     await page.mouse.click(p.x,p.y);
+    await expect.poll(()=>page.evaluate(id=>pack.states[id].cells,state)).toBeGreaterThan(before);
   }
   await expect.poll(()=>page.evaluate(id=>pack.states[id].cells,state)).toBeGreaterThanOrEqual(10);
   await expect(page.getByRole("heading",{name:"Place a settlement"})).toBeVisible();
   const settlement = await page.evaluate(id=>{
-    const m = document.querySelector<SVGGElement>("#viewbox")!.getScreenCTM()!;
-    for (const i of pack.cells.i) {
-      if (pack.cells.state[i]!==id || pack.cells.burg[i] || pack.cells.c[i].some(j=>pack.cells.burg[j]) || (pack.cells.pop[i]<=0&&pack.cells.s[i]<=0&&!pack.cells.good[i])) continue;
-      const [x,y] = pack.cells.p[i];
-      const p = new DOMPoint(x,y).matrixTransform(m);
-      if(p.x>190 && p.x<innerWidth-270 && p.y>80 && p.y<innerHeight-200 && document.getElementById("map")?.contains(document.elementFromPoint(p.x,p.y))) return {x:p.x,y:p.y};
+    const {cells}=pack;
+    const eligible=Array.from(cells.i).filter(i=>cells.h[i]>=20&&cells.state[i]===id&&!cells.burg[i]&&!cells.c[i].some(j=>cells.burg[j])&&(cells.pop[i]>0||cells.s[i]>0||cells.good[i]>0));
+    for(const i of eligible){
+      const [x,y]=cells.p[i];(window as any).FMG.zoomTo(x,y,6,0);
+      const p=new DOMPoint(x,y).matrixTransform(document.querySelector<SVGGElement>("#viewbox")!.getScreenCTM()!);
+      if(document.getElementById("map")?.contains(document.elementFromPoint(p.x,p.y)))return {x:p.x,y:p.y};
     }
-    throw new Error("No visible settlement location");
+    throw Error("No clickable settlement location; "+eligible.length+" eligible owned cells");
   },state);
   await page.getByRole("textbox",{name:"Settlement name"}).fill("Secondhold");
   await page.mouse.move(settlement.x,settlement.y);

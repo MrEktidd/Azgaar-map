@@ -181,6 +181,9 @@ function chooseTool(next:Tool):void{
   if(next==="paint"||next==="cede")Layers.show("states","borders");
   if(["settle","market","recruit","secede"].includes(next))Layers.show("burgIcons","labels");
 }
+function setupCanSettle(s:State):boolean{
+  return (s.cells??0)>=10&&pack.cells.i.some(i=>settlementSite(s.i,i));
+}
 function previewCells(i:number):number[]{
   if(i<0||!campaign||!isLand(i)||!allowed(tool))return [];
   const s=current(),t=taskFor(tool);
@@ -207,7 +210,7 @@ function executeMap(i:number):void{
   reconcile();
   if(!allowed(tool))throw Error("This tool is unavailable for the current turn");
   const cells=previewCells(i);if(!cells.length)throw Error("Invalid site. "+instructions[tool]);
-  const t=taskFor(tool),s=current(),previousLand=s?.cells??0,previousTowns=s?towns(s.i).length:0;
+  const t=taskFor(tool),s=current(),previousTowns=s?towns(s.i).length:0;
   let amount=1;
   if(tool==="found"){
     const id=foundNative(i,!inSetup());const created=pack.states[id];nation(c,id);
@@ -219,7 +222,7 @@ function executeMap(i:number):void{
     const state=requireState(),b=pack.cells.burg[i];
     if(tool==="paint"){
       States.setCells(state.i,cells);amount=cells.length;record(state.name+" claimed "+amount+" land cells",[state.i]);status="Claimed "+amount+" cells.";
-      if(inSetup()&&previousLand<10&&(state.cells??0)>=10&&towns(state.i).length<2)tool="settle";
+      if(inSetup()&&towns(state.i).length<2&&setupCanSettle(state))tool="settle";
     }else if(tool==="settle"){
       const [x,y]=pack.cells.p[i],id=Burgs.add(x,y);
       if(burgName.trim())Burgs.rename(id,burgName.trim());burgName="";States.collectStatistics();record(state.name+" founded "+pack.burgs[id].name,[state.i]);status=pack.burgs[id].name+" founded.";
@@ -318,7 +321,7 @@ function toolControls(p:HTMLElement):void{
   if(tool==="found"){field(p,"Nation name",nationName,v=>{nationName=v;});field(p,"Capital name",capitalName,v=>{capitalName=v;});}
   if(tool==="paint")select(p,"Brush size",[[1,"1 cell"],[3,"3 cells"],[8,"8 cells"],[12,"12 cells"],[24,"24 cells"]],brush,v=>{brush=Number(v);drawPreview();});
   if(tool==="trail"){p.append(elem("small",trailCells.length?trailCells.length+" route cells selected. Click another burg to finish.":"Choose a starting burg."));if(trailCells.length)button(p,"Undo route draft",()=>{trailCells=[];drawPreview();});}
-  if(tool==="settle"){field(p,"Settlement name",burgName,v=>{burgName=v;});p.append(elem("small","Game placement needs suitable land and at least one intervening cell from existing settlements."));}
+  if(tool==="settle"){field(p,"Settlement name",burgName,v=>{burgName=v;});p.append(elem("small","Game placement needs suitable land and at least one intervening cell from existing settlements."));const s=current();if(inSetup()&&s&&!setupCanSettle(s))button(p,"Continue expanding",()=>chooseTool("paint"));}
   if(tool==="recruit"){
     const s=current();if(s){
       const choices=recruitmentOptions(s);if(!choices.some(u=>u.name===unit))unit=choices[0]?.name??"";
@@ -401,7 +404,7 @@ function render():void{
   if(setup||sideTab==="nation")workspace.content.append(p);
   if(setup||sideTab==="campaign")workspace.content.append(controls);
   if(setup){
-    const guide=elem("section","","ko-guide"),land=s?.cells??0,settlements=s?towns(s.i).length:0,step=!s?1:land<10?2:settlements<2?3:4;
+    const guide=elem("section","","ko-guide"),land=s?.cells??0,settlements=s?towns(s.i).length:0,step=!s?1:settlements>=2?4:!setupCanSettle(s)?2:3;
     const progress=elem("div","","ko-steps");["Capital","Territory","Settlement","History"].forEach((label,i)=>progress.append(elem("span",(i+1)+". "+label,i+1===step?"ko-now":i+1<step?"ko-done":"")));guide.append(progress);
     guide.append(elem("h2",tool==="found"?"Place a capital":tool==="paint"?"Paint your kingdom":tool==="settle"?"Place a settlement":step===4?"Your kingdom is ready":"Build your starting world"));
     toolControls(guide);
@@ -409,7 +412,7 @@ function render():void{
     if(s&&settlements>=2&&tool!=="trail")button(guide,"Draw a trail",()=>chooseTool("trail"));
     if(s)button(guide,step>=4?"Begin history":"Skip remaining setup",finishSetup).classList.add("ko-primary");
     guide.append(elem("small","Setup is free. Aim for at least 10 cells before placing a second settlement, with a gap between burgs."));
-    if(s&&step===2)guide.append(elem("small",(s.cells??0)+" / 10 land cells. Continue painting to establish room for settlement."));
+    if(s&&step===2)guide.append(elem("small",land<10?land+" / 10 land cells. Continue painting to establish room for settlement.":"No eligible settlement site yet. Expand toward populated, suitable or resource-bearing land away from your capital."));
     if(status)guide.append(elem("p",status,"ko-status"));workspace.content.append(guide);workspace.content.hidden=collapsed;return;
   }
   if(o&&sideTab==="history"){
