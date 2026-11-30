@@ -90,7 +90,7 @@ function nextOpportunity():void{
   const c=requireGame(),d=director(c),f=selectFeatured(c,surveyWorld().map(v=>v.facts));
   d.opportunity=f?(d.mode==="ruler"?rulerOpportunity(c,f,troopCount(pack.states[f.id])>0):createOpportunity(c,f)):null;c.active=f?.id??0;c.crisis=null;inspected=c.active;
   d.baseline=f?snapshot(f.id):undefined;d.legacyCredit=false;d.migrationFoundings=[];trailCells=[];
-  d.regional=undefined;d.regionalResolved=false;d.raidUsed=false;
+  d.regional=undefined;d.regionalResolved=false;d.raidUsed=false;d.yearActions=[];
   d.incident=d.mode==="ruler"&&f?localIncident(c,f.id):undefined;
   const nearby=f?(pack.states[f.id].neighbors??[]).filter(id=>id&&pack.states[id]&&!pack.states[id].removed&&["Neutral","Suspicion","Rival","Friendly"].includes(pack.states[f.id].diplomacy?.[id]??"Neutral")):[];
   if(f&&nearby.length&&c.turn%7===0)d.regional=nearby[0];
@@ -148,21 +148,23 @@ function advance():void{
   Pack.markChanged();States.collectStatistics();States.findNeighbors();
   reconcile();
   const featured=d.mode==="ruler"?(d.ruler??0):d.opportunity?.state??0,featuredName=pack.states[featured]?.name??"No featured kingdom";
-  const entries:string[]=[];
+  const entries:string[]=[...(d.yearActions??[])];
   if(d.opportunity)for(const t of d.opportunity.tasks)if(t.done)entries.push(labels[tools[t.kind]]+": "+t.done+"/"+t.max);
   if(d.opportunity?.tasks.some(t=>t.done>0))d.completed++;
   const knownBefore=d.mode==="ruler"?knownRegion(featured).nations:new Set(livingStates().map(s=>s.i));
   const localEntries:string[]=[];const developments:{message:string;ids:number[]}[]=[];
   const log=(message:string,ids:number[]=[])=>{developments.push({message,ids});record(message,ids);};
-  const before=c.log[0];
   resolveIncident(c,"ignore",log);
+  const before=c.log[0];
   resolveMandatory();
   const offset=before?c.log.indexOf(before):c.log.length;
   entries.push(...c.log.slice(0,offset<0?0:offset).reverse());
   const previousNations=new Set(d.baseline?.nations??livingStates().map(s=>s.i));
   rerunEconomy(); // Fresh resource facts for autonomous actions, including native edits.
   simulateYear(c,featured,log);
-  if(d.mode==="ruler"&&featured&&pack.states[featured]?.i&&!pack.states[featured].removed)spawnLocalRival(c,featured,log);
+  if(d.mode==="ruler"&&featured&&pack.states[featured]?.i&&!pack.states[featured].removed){
+    if(spawnLocalRival(c,featured,log))rerunEconomy(); // Include the new polity without crediting another year.
+  }
   const knownAfter=d.mode==="ruler"?knownRegion(featured).nations:knownBefore;
   for(const {message,ids} of developments)if(d.mode!=="ruler"||ids.some(id=>id===featured||knownBefore.has(id)||knownAfter.has(id))){localEntries.push(message);}
   entries.push(...localEntries);d.localNews=localEntries.slice(-12);
@@ -428,14 +430,14 @@ function render():void{
     if(incident){const actor=pack.states[incident.actor],target=pack.states[incident.target],b=incident.burg===undefined?undefined:pack.burgs[incident.burg];region.append(elem("h2",incident.kind==="raid"?"Raid on your kingdom":"Civil unrest"));
       if(incident.resolved)region.append(elem("p",incident.resolved));else{
         region.append(elem("p",incident.kind==="raid"?(actor?.name??"A rival")+" threatens your realm with "+(actor?.i&&!actor.removed?troopCount(actor):0)+" troops.":(b?.name??"A settlement")+" threatens to declare independence."));
-        button(region,incident.kind==="raid"?"Defend against raid":"Allow secession",()=>{resolveIncident(c,"fight",(message,ids)=>{record(message,ids);status=message;});redraw();});
-        button(region,incident.kind==="raid"?"Pay tribute (25 G)":"Negotiate (40 G)",()=>{resolveIncident(c,"pay",(message,ids)=>{record(message,ids);status=message;});redraw();},!target?.i||nation(c,target.i).gold<(incident.kind==="raid"?25:40));
+        button(region,incident.kind==="raid"?"Defend against raid":"Allow secession",()=>{resolveIncident(c,"fight",(message,ids)=>{record(message,ids);(d.yearActions??=[]).push(message);status=message;});redraw();});
+        button(region,incident.kind==="raid"?"Pay tribute (25 G)":"Negotiate (40 G)",()=>{resolveIncident(c,"pay",(message,ids)=>{record(message,ids);(d.yearActions??=[]).push(message);status=message;});redraw();},!target?.i||nation(c,target.i).gold<(incident.kind==="raid"?25:40));
         region.append(elem("small","If ignored, the raid or rebellion resolves when the year advances."));
       }
     }
-    if(s&&known){const rivals=[...known.nations].map(id=>pack.states[id]).filter(st=>["Rival","Enemy"].includes(s.diplomacy?.[st.i]));
+    if(s&&known){const rivals=[...known.nations].map(id=>pack.states[id]).filter(st=>["Rival","Enemy"].includes(s.diplomacy?.[st.i]??"Neutral"));
       for(const rival of rivals.slice(0,4)){const row=elem("div","","ko-task");row.append(elem("strong",rival.name),elem("small",troopCount(rival)+" troops · "+(s.diplomacy?.[rival.i]??"Neutral")));
-        button(row,"Focus",()=>focus(rival,true));button(row,"Launch skirmish",()=>{if(d.raidUsed)throw Error("Already launched a skirmish this year.");if(!knownRegion(s.i).nations.has(rival.i))throw Error("Rival is no longer in range.");status=skirmish(c,s.i,rival.i,record);d.raidUsed=true;redraw();},!!d.raidUsed||Military.getPower(s.i)<=0);region.append(row);}
+        button(row,"Focus",()=>focus(rival,true));button(row,"Launch skirmish",()=>{if(d.raidUsed)throw Error("Already launched a skirmish this year.");if(!knownRegion(s.i).nations.has(rival.i))throw Error("Rival is no longer in range.");status=skirmish(c,s.i,rival.i,record);(d.yearActions??=[]).push(status);d.raidUsed=true;redraw();},!!d.raidUsed||Military.getPower(s.i)<=0);region.append(row);}
     }
     if(d.localNews?.length){region.append(elem("h3","Recent news"));for(const line of d.localNews)region.append(elem("p",line));}
     if(!known)region.append(elem("p","Choose a surviving nation in the Nation tab."));

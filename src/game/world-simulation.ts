@@ -269,13 +269,16 @@ export function spawnLocalRival(c:Campaign,player:number,log:Log,initial=false):
   const selected=pick(c,viable.slice(0,Math.min(20,viable.length)));
   try{
     const id=foundNative(selected.i),state=pack.states[id];nation(c,id);States.setCells(id,selected.land.filter(i=>i!==selected.i));
-    const capital=capitalOf(state);
-    const choice=recruitmentOptions(state).find(u=>options.map.military.units.some(t=>t.name===u.name&&t.type==="levies"));
-    if(capital&&choice)recruitNative(state,choice.name,Math.min(choice.count,8+Math.floor(random(c)*17)),capital.i);
+    raiseLocalLevies(c,state);
     States.setRelation(player,id,"Rival");
     log(state.name+" emerged nearby with "+state.cells+" cells, one settlement and "+troopCount(state)+" troops",[player,id]);
     return id;
   }catch(error){console.warn("Nearby founding skipped",error);return;}
+}
+function raiseLocalLevies(c:Campaign,state:State):void{
+  const capital=capitalOf(state);
+  const choice=recruitmentOptions(state).find(u=>options.map.military.units.some(t=>t.name===u.name&&t.type==="levies"));
+  if(capital&&choice)recruitNative(state,choice.name,Math.min(choice.count,8+Math.floor(random(c)*17)),capital.i);
 }
 export function localIncident(c:Campaign,player:number):LocalIncident|undefined{
   const state=pack.states[player];if(!state?.i||state.removed)return;
@@ -284,7 +287,7 @@ export function localIncident(c:Campaign,player:number):LocalIncident|undefined{
   if(rebels.length&&c.turn>3&&random(c)<Math.max(.015,(.55-stability)*.30)){
     return {kind:"rebellion",actor:player,target:player,burg:pick(c,rebels).i};
   }
-  const hostile=[...known].map(id=>pack.states[id]).filter(s=>["Rival","Enemy"].includes(state.diplomacy?.[s.i])&&troopCount(s)>0);
+  const hostile=[...known].map(id=>pack.states[id]).filter(s=>["Rival","Enemy"].includes(state.diplomacy?.[s.i]??"Neutral")&&troopCount(s)>0);
   if(hostile.length&&c.turn>=2&&random(c)<(c.turn===2?.75:.30))return {kind:"raid",actor:pick(c,hostile).i,target:player};
 }
 export function skirmish(c:Campaign,attackerId:number,defenderId:number,log:Log):string{
@@ -319,7 +322,7 @@ export function resolveIncident(c:Campaign,choice:"fight"|"pay"|"ignore",log:Log
       const n=nation(c,target.i);if(n.gold<40)throw Error("You need 40 G to negotiate a settlement.");
       n.gold-=40;event.resolved=target.name+" negotiated a settlement at "+b.name+".";log(event.resolved,[target.i]);return;
     }
-    const id=secedeNative(target,b.i);nation(c,id);States.setRelation(target.i,id,"Enemy");
+    const id=secedeNative(target,b.i);nation(c,id);raiseLocalLevies(c,pack.states[id]);States.setRelation(target.i,id,"Enemy");
     event.resolved=pack.states[id].name+" broke away from "+target.name+", beginning a civil conflict.";log(event.resolved,[target.i,id]);
   }
 }
