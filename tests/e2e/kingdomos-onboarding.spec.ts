@@ -63,7 +63,7 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
       }
       throw Error("No reachable clickable frontier");
     },{id:state,site:capital.site});
-    const before=await page.evaluate(id=>pack.states[id].cells,state);
+    const before=await page.evaluate(id=>pack.states[id].cells??0,state);
     await page.mouse.click(p.x,p.y);
     await expect.poll(()=>page.evaluate(id=>pack.states[id].cells,state)).toBeGreaterThan(before);
   }
