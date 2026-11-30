@@ -98,6 +98,13 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await expect(page.getByRole("button",{name:"Advance turn"})).toBeEnabled();
   await page.evaluate(()=> (window as any).FMG.Controllers.StatesEditor.open());
   await expect(page.locator("#regenerateFeature")).toBeHidden();
+  // Regression: native dialogs opened against the top of the map must keep their close controls below the header.
+  await page.evaluate(()=>{const box=document.createElement("div");box.id="empires-dialog-test";box.textContent="Dialog viewport test";document.getElementById("dialogs")!.append(box);(window as any).FMG.Dialog.open(box.id,{title:"Viewport test",position:{my:"left top",at:"left top",of:window},height:2000,width:340,resizable:true});});
+  const nativeDialog=page.locator(".dialog-window").filter({has:page.locator("#empires-dialog-test")});
+  await expect(nativeDialog).toBeVisible();
+  await expect.poll(()=>page.evaluate(()=>{const frame=document.querySelector("#empires-dialog-test")!.closest(".dialog-window")!.getBoundingClientRect(),header=document.querySelector(".ko-top")!.getBoundingClientRect();return frame.top>=header.bottom-1&&frame.bottom<=innerHeight+2;})).toBe(true);
+  await nativeDialog.locator(".dialog-titlebar-close").click();
+  await expect(nativeDialog).toHaveCount(0);
   await page.evaluate(()=> (window as any).FMG.Dialog.closeAll());
   const extra=await page.evaluate(id=>{
     const fmg=(window as any).FMG;

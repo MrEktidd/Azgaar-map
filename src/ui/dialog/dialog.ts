@@ -80,9 +80,30 @@ const RESIZE_EDGES = ["n", "e", "s", "w", "se", "sw", "ne", "nw"] as const;
 const TABBABLE = "input, select, textarea, button, object, a[href], area[href], [tabindex]";
 const MAP_CENTER = { my: "center", at: "center", of: "svg" };
 let messages = 0;
+// Optional host toolbar reservation. Standalone FMG keeps its original full viewport.
+let viewportTop = 0;
 
 class DialogManager {
   #dialogs = new Map<string, Instance>();
+
+  /** Reserve top workspace space for a host toolbar and keep open windows accessible. */
+  setViewportTop(top: number): void {
+    viewportTop = Math.max(0, Number.isFinite(top) ? top : 0);
+    for (const instance of this.#dialogs.values()) {
+      if (instance.window.hidden || !instance.window.isConnected) continue;
+      if (instance.windowed) {
+        const { width, height, left, top } = viewportBox();
+        instance.options.width = width - (instance.window.offsetWidth - instance.window.clientWidth);
+        instance.options.height = height;
+        this.#size(instance);
+        setPoint(instance.window, { left, top });
+      } else {
+        const point = pointOf(instance.window);
+        this.#size(instance);
+        setPoint(instance.window, clampToViewport(point, instance.window));
+      }
+    }
+  }
 
   /** Wrap the element `#id` in a dialog window and show it. Opening an open dialog applies the new options and brings it
    * to the front; without options it shows a dialog again as it was */
@@ -126,6 +147,7 @@ class DialogManager {
     if (options.className) instance.window.classList.add(options.className);
     this.#size(instance);
     if ("position" in options) this.#place(instance);
+    else if (viewportTop) setPoint(instance.window, clampToViewport(pointOf(instance.window), instance.window));
     if ("fullscreen" in options) this.#setFullscreen(instance, Boolean(options.fullscreen));
   }
 
@@ -486,13 +508,17 @@ class DialogManager {
     element.style.height = "auto";
     element.style.width = typeof finalWidth === "number" ? `${finalWidth}px` : (finalWidth ?? "");
 
+    // Limit oversized host windows to the workspace; their existing content scrolls.
+    if (viewportTop) element.style.maxWidth = `${Math.max(0, viewportBox().width - 2)}px`;
     const nonContentHeight = element.getBoundingClientRect().height;
+    const available = viewportTop ? Math.max(0, viewportBox().height - nonContentHeight) : Infinity;
     if (height === "auto") {
-      content.style.minHeight = minHeight === undefined ? "" : `${Math.max(0, minHeight - nonContentHeight)}px`;
-      content.style.maxHeight = maxHeight === undefined ? "none" : `${Math.max(0, maxHeight - nonContentHeight)}px`;
+      content.style.minHeight = minHeight === undefined ? "" : `${Math.min(available, Math.max(0, minHeight - nonContentHeight))}px`;
+      const limit = Math.min(available, maxHeight === undefined ? Infinity : Math.max(0, maxHeight - nonContentHeight));
+      content.style.maxHeight = Number.isFinite(limit) ? `${limit}px` : "none";
       content.style.height = "auto";
     } else {
-      content.style.height = `${Math.max(0, height - nonContentHeight)}px`;
+      content.style.height = `${Math.min(available, Math.max(0, height - nonContentHeight))}px`;
     }
   }
 
@@ -511,18 +537,18 @@ class DialogManager {
     if (on === Boolean(instance.windowed)) return;
     if (on) {
       instance.windowed = { width: options.width, height: options.height, point: pointOf(element) };
-      const { width, height } = viewportBox();
+      const { width, height, left, top } = viewportBox();
       options.width = width - (element.offsetWidth - element.clientWidth);
       options.height = height;
       this.#size(instance);
-      setPoint(element, { left: 0, top: 0 });
+      setPoint(element, { left, top });
       return;
     }
     const { width, height, point } = instance.windowed!;
     Object.assign(options, { width, height });
     instance.windowed = null;
     this.#size(instance);
-    setPoint(element, point);
+    setPoint(element, clampToViewport(point, element));
   }
 
   #raise({ window: element }: Instance): void {
@@ -555,7 +581,8 @@ class DialogManager {
     const borderY = element.offsetHeight - element.clientHeight;
     const { minWidth = 150, maxWidth = Infinity, minHeight = 10, maxHeight = Infinity } = options;
     const chromeHeight = start.height - parseFloat(getComputedStyle(instance.content).height); // titlebar, paddings, button pane
-    const { width: viewportWidth, height: viewportHeight } = viewportBox();
+    const viewport = viewportBox();
+    const viewportWidth = viewport.left + viewport.width, viewportHeight = viewport.top + viewport.height;
 
     dragPointer(
       event,
@@ -564,17 +591,17 @@ class DialogManager {
         if (edge.includes("e")) width = minmax(start.width + dx, 0, viewportWidth - start.left);
         if (edge.includes("w")) width = minmax(start.width - dx, 0, start.right);
         if (edge.includes("s")) height = minmax(start.height + dy, 0, viewportHeight - start.top);
-        if (edge.includes("n")) height = minmax(start.height - dy, 0, start.bottom);
+        if (edge.includes("n")) height = minmax(start.height - dy, 0, start.bottom - viewport.top);
         width = minmax(width, minWidth + borderX, maxWidth + borderX);
         height = minmax(height, Math.max(minHeight + borderY, chromeHeight), maxHeight + borderY);
 
         options.width = width - borderX;
         options.height = height;
         this.#size(instance);
-        setPoint(element, {
+        setPoint(element, clampToViewport({
           left: edge.includes("w") ? start.right - width : start.left,
           top: edge.includes("n") ? start.bottom - height : start.top
-        });
+        }, element));
       },
       moved => {
         if (!moved) return;
@@ -622,17 +649,20 @@ function pointOf(element: HTMLElement): Point {
 
 /** A position saved on a wider screen would put the dialog out of reach, so keep it on screen */
 function clampToViewport({ left, top }: Point, element: HTMLElement): Point {
-  const { width, height } = viewportBox();
+  const viewport = viewportBox();
+  const { width, height } = viewport;
   const size = element.getBoundingClientRect();
   return {
     left: minmax(left, 0, Math.max(width - size.width, 0)),
-    top: minmax(top, 0, Math.max(height - size.height, 0))
+    top: minmax(top, viewport.top, viewport.top + Math.max(height - size.height, 0))
   };
 }
 
 function viewportBox() {
   const { clientWidth, clientHeight } = document.documentElement;
-  return { left: 0, top: 0, width: clientWidth || window.innerWidth, height: clientHeight || window.innerHeight };
+  const fullHeight = clientHeight || window.innerHeight;
+  const top = Math.min(viewportTop, Math.max(0, fullHeight - 1));
+  return { left: 0, top, width: clientWidth || window.innerWidth, height: fullHeight - top };
 }
 
 function targetBox(of: DialogPosition["of"]) {

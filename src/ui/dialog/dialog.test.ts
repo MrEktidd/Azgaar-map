@@ -367,6 +367,22 @@ describe("Dialog messages", () => {
     ]);
   });
 
+  it("reserves host toolbar space for new, existing, dragged and fullscreen dialogs", () => {
+    addContent("test");
+    Dialog.open("test", { position: {my:"left top",at:"left top",of:window}, width:300 });
+    Dialog.setViewportTop(48);
+    expect(windowOf("test").style.top).toBe("48px");
+    addContent("second");
+    Dialog.open("second", {position:{my:"left top",at:"left top",of:window}});
+    expect(windowOf("second").style.top).toBe("48px");
+    const grip=windowOf("second").querySelector(".dialog-titlebar")!;
+    pointer(grip,"pointerdown",100,60);pointer(document,"pointermove",100,0);pointer(document,"pointerup",100,0);
+    expect(parseFloat(windowOf("second").style.top)).toBeGreaterThanOrEqual(48);
+    Dialog.update("test",{fullscreen:true});expect(windowOf("test").style.top).toBe("48px");
+    Dialog.setViewportTop(64);expect(windowOf("test").style.top).toBe("64px");
+    Dialog.update("test",{fullscreen:false});expect(parseFloat(windowOf("test").style.top)).toBeGreaterThanOrEqual(64);
+  });
+
   it("keeps messages open when asked to close the rest", () => {
     addContent("editor");
     Dialog.open("editor");

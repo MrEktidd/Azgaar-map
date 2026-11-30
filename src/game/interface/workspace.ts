@@ -1,4 +1,5 @@
 // Independent game chrome: uses the native app's CSS variables and tooltip, never edits its menu.
+import { Dialog } from "@/ui/dialog/dialog";
 import { fitMapToScreen } from "@/ui/map/canvas";
 import { showDataTip } from "@/ui/tooltips";
 export const GAME_NAME = "Azgaar Empires";
@@ -9,6 +10,7 @@ export function gameRequested():boolean {
 export function mountWorkspace():HTMLElement {
   const root=document.createElement("div");root.id="kingdomos-panel";root.className="ko-shell";
   document.body.append(root);document.body.classList.add("empires-layout");
+  window.addEventListener("resize",()=>Dialog.setViewportTop(height));
   root.addEventListener("mousemove",showDataTip);
   const tooltip=document.getElementById("tooltip");
   if(tooltip){
@@ -34,6 +36,7 @@ export function syncHeader(header:HTMLElement):void{
     if(!next||next===height)return;
     height=next;document.documentElement.style.setProperty("--empires-header-height",height+"px");
     fitMapToScreen();
+    Dialog.setViewportTop(height);
   };
   observer=new ResizeObserver(resize);observer.observe(header);resize();
 }
