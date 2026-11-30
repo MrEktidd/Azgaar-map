@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Azgaar Empires — repair loading</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:12vh auto;padding:0 1rem;color:#242424}button{font:inherit;padding:.6rem 1rem}#message{overflow-wrap:anywhere}</style></head>
+<body><h1>Azgaar Empires</h1><p>Repair the game’s cached application files. This does not delete saved maps, settings or campaign files.</p><button id="repair">Repair and launch</button><p id="message" role="status"></p><p><a href="./?empires=1">Return to game</a></p>
+<script>
+const message=document.getElementById("message"),button=document.getElementById("repair");
+button.onclick=async()=>{
+  button.disabled=true;message.textContent="Removing obsolete application cache…";
+  try{
+    const scope=new URL("./",location.href).href;
+    if(navigator.serviceWorker){
+      const registrations=await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.filter(r=>r.scope===scope).map(r=>r.unregister()));
+    }
+    if(window.caches){
+      for(const name of await caches.keys()){
+        const cache=await caches.open(name);
+        for(const request of await cache.keys())if(request.url.startsWith(scope))await cache.delete(request);
+      }
+    }
+    message.textContent="Launching a fresh copy…";
+    location.replace(new URL("./?empires=1&fresh="+Date.now(),scope));
+  }catch(e){message.textContent="Repair could not complete: "+String(e)+". Try an InPrivate or incognito window.";button.disabled=false;}
+};
+</script></body></html>

@@ -13,8 +13,11 @@ async function start(): Promise<void> {
   await Catalog.load(language).catch(error => log.error("Interface strings failed to load", error));
   document.title = t("Azgaar's Fantasy Map Generator");
   const { boot } = await import("./app");
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
-  else void boot();
+  if (document.readyState === "loading") await new Promise<void>(resolve => document.addEventListener("DOMContentLoaded", () => resolve(), { once: true }));
+  await boot();
 }
 
-void start();
+void start().catch(error => {
+  log.error("Application startup failed", error);
+  window.dispatchEvent(new CustomEvent("empires:startup-failed", { detail: String(error) }));
+});

@@ -9,6 +9,8 @@ export const savedMessage = (name: string): string =>
 
 export function registerServiceWorker(): void {
   if (!("serviceWorker" in navigator) || !isProduction() || isElectron()) return;
+  // The continuously deployed Empires fork uses network assets, not the native offline cache.
+  if (import.meta.env.BASE_URL === "/Azgaar-map/") return;
 
   const standalone = window.matchMedia("(display-mode: standalone)");
   const cacheOffline = (installed = false): void => {

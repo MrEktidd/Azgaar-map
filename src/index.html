@@ -692,6 +692,36 @@
       </defs>
     </svg>
 
+    <!-- Empires Pages startup diagnostics: this plain script also runs if the module bundle fails to download. -->
+    <script>
+      (() => {
+        if (!location.pathname.startsWith("/Azgaar-map/")) return;
+        const showFailure = (detail) => {
+          const splash = document.getElementById("loading");
+          if (!splash || Number(getComputedStyle(splash).opacity) < 0.5 || document.getElementById("empires-boot-help")) return;
+          const box = document.createElement("div");
+          box.id = "empires-boot-help";
+          box.style.cssText = "position:fixed;z-index:100001;left:50%;bottom:5vh;transform:translateX(-50%);max-width:min(90vw,560px);background:white;color:#222;padding:14px;font:14px/1.5 system-ui;text-align:center;border:1px solid #666;pointer-events:auto";
+          const text = document.createElement("p");
+          text.textContent = "Azgaar Empires has not finished loading. " + detail;
+          const link = document.createElement("a");
+          link.href = "./repair-loading.html";
+          link.textContent = "Repair loading (keeps your saved maps and settings)";
+          box.append(text, link);
+          document.body.append(box);
+        };
+        window.addEventListener("empires:startup-failed", e => showFailure(String(e.detail)));
+        window.addEventListener("vite:preloadError", () => showFailure("A required application file could not be loaded."));
+        window.addEventListener("error", e => {
+          const target=e.target;
+          if (target instanceof HTMLScriptElement && target.type === "module") showFailure("The application script could not be loaded.");
+        }, true);
+        setTimeout(() => {
+          if (!window.FMG?.mapHistory?.length) showFailure("If the map is still generating you can continue waiting, or repair the cached files.");
+        }, 90000);
+        window.addEventListener("map:generated", () => document.getElementById("empires-boot-help")?.remove());
+      })();
+    </script>
     <script type="module" src="main.ts"></script>
   </body>
 </html>
