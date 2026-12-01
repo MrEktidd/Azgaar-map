@@ -45,7 +45,15 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Verify onboarding and native edits
-        run: npx playwright test tests/e2e/kingdomos-onboarding.spec.ts
+        run: SKIP_BUILD=1 npx playwright test tests/e2e/kingdomos-onboarding.spec.ts
+      - name: Save browser diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: empires-pages-diagnostics
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Prepare network-only Pages assets
         run: node scripts/prepare-empires-pages.mjs
       - name: Verify static Pages startup

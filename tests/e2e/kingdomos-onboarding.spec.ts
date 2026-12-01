@@ -4,8 +4,10 @@ import { waitForMap } from "./wait-for-map";
 test("guided frontier: capital, paint and settlement", async ({ page }) => {
   test.setTimeout(240_000);
   page.on("dialog", dialog => dialog.accept());
-  await page.goto((process.env.KINGDOMOS_PAGES?"/Azgaar-map/":"/Fantasy-Map-Generator/")+"?empires=1");
+  const seed=process.env.EMPIRES_TEST_SEED;
+  await page.goto((process.env.KINGDOMOS_PAGES?"/Azgaar-map/":"/Fantasy-Map-Generator/")+"?empires=1"+(seed?"&seed="+encodeURIComponent(seed):""));
   await waitForMap(page);
+  console.log("Empires onboarding map seed:",await page.evaluate(()=>(window as any).FMG.options.map.seed));
   await page.getByRole("button", { name: "Start fresh frontier" }).click();
   await expect(page.getByRole("heading",{name:"Place a capital"})).toBeVisible();
 
@@ -131,10 +133,26 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   const extra=await page.evaluate(id=>{
     const fmg=(window as any).FMG;
     const towns=pack.burgs.filter(b=>b?.i&&!b.removed&&b.state===id);
-    fmg.Routes.add(towns[0].i,towns[1].i,"trails");
+    // Construct a legal connected route explicitly, just as the in-game trail tool
+    // does. Native automatic pathfinding excludes zero-habitability cells, so
+    // Routes.add is not a reliable fixture on procedural maps (e.g. glaciers).
+    const from=towns[0],to=towns[1],{cells}=pack;
+    const queue=[from.cell],previous=new Map<number,number>([[from.cell,-1]]);
+    for(let k=0;k<queue.length&&!previous.has(to.cell);k++){
+      const i=queue[k];
+      for(const j of cells.c[i])if(cells.h[j]>=20&&cells.state[j]===id&&!previous.has(j)){
+        previous.set(j,i);queue.push(j);
+      }
+    }
+    if(!previous.has(to.cell))throw Error("Setup settlements are not connected by owned land");
+    const route:number[]=[];
+    for(let i=to.cell;i!==-1;i=previous.get(i)!)route.push(i);
+    route.reverse();
+    fmg.Routes.create(route.map(i=>i===from.cell?[from.x,from.y]:i===to.cell?[to.x,to.y]:cells.p[i]),"trails");
+    if(!pack.routes.length)throw Error("Explicit route fixture was not created");
     const before=JSON.stringify(pack.routes),original=fmg.Routes.connect;
     let calls=0;fmg.Routes.connect=(...args:any[])=>{calls++;return original.apply(fmg.Routes,args);};
-    try{const i=Array.from(pack.cells.i).find(i=>pack.cells.state[i]===id&&!pack.cells.burg[i]);if(i===undefined)throw Error("No native settlement cell");const [x,y]=pack.cells.p[i],burg=fmg.Burgs.add(x,y);return {burg,calls,unchanged:before===JSON.stringify(pack.routes)};}finally{fmg.Routes.connect=original;}
+    try{const candidates=Array.from(cells.i).filter(i=>cells.state[i]===id&&cells.h[i]>=20&&!cells.burg[i]&&!route.includes(i));const i=candidates.find(i=>cells.c[i].some(j=>route.includes(j)))??candidates[0];if(i===undefined)throw Error("No native settlement cell outside the route");const [x,y]=pack.cells.p[i],burg=fmg.Burgs.add(x,y);return {burg,calls,unchanged:before===JSON.stringify(pack.routes)};}finally{fmg.Routes.connect=original;}
   },state);
   expect(extra.calls).toBe(0);expect(extra.unchanged).toBe(true);
   await page.getByRole("button",{name:"Sync tasks"}).click();

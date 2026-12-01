@@ -1,7 +1,7 @@
 name: KingdomOS prototype
 on:
   push:
-    branches: [kingdomos-reborn]
+    branches: [kingdomos-reborn, empires-preflight]
   workflow_dispatch:
 env:
   ELECTRON_SKIP_BINARY_DOWNLOAD: 1
@@ -19,4 +19,12 @@ jobs:
       - run: npx vitest run src/game/rules.test.ts src/game/director.test.ts src/game/interface/site-position.test.ts src/game/development-rules.test.ts src/game/regional-rules.test.ts src/ui/dialog/dialog.test.ts
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test tests/e2e/kingdomos-onboarding.spec.ts
+      - run: SKIP_BUILD=1 npx playwright test tests/e2e/kingdomos-onboarding.spec.ts
+      - name: Save browser diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: empires-verify-diagnostics
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
