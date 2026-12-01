@@ -3,6 +3,7 @@ import { Military } from "@/model/political/military-generator";
 import { Taxes } from "@/model/economy/taxes";
 import { nation, type Campaign } from "./rules";
 import { director } from "./director";
+import { concludePeace } from "./military/occupation";
 export type DiplomaticAction="improve"|"trade"|"peace"|"alliance"|"pact"|"tribute";
 export const diplomaticCost:Record<DiplomaticAction,number>={improve:15,trade:25,peace:25,alliance:50,pact:30,tribute:0};
 export function relationOptions(relation:string):DiplomaticAction[]{
@@ -45,9 +46,11 @@ export function diplomacy(c:Campaign,a:State,b:State,action:DiplomaticAction):st
     const other=nation(c,b.i),gold=Math.max(0,Math.min(25,Math.floor(other.gold)));
     if(!gold)throw Error("The other nation's treasury cannot pay.");
     other.gold-=gold;treasury.gold+=gold;text="collected "+gold+" G tribute from";
+  }else if(action==="peace"){
+    const message=concludePeace(c,a.i,b.i,false,0);treasury.gold-=cost;d.diplomacyUsed=true;return message;
   }else{
-    States.setRelation(a.i,b.i,action==="alliance"?"Ally":action==="peace"?"Neutral":relation==="Rival"?"Suspicion":relation==="Suspicion"?"Neutral":"Friendly");
-    text=action==="alliance"?"formed an alliance with":action==="peace"?"made peace with":"improved relations with";
+    States.setRelation(a.i,b.i,action==="alliance"?"Ally":relation==="Rival"?"Suspicion":relation==="Suspicion"?"Neutral":"Friendly");
+    text=action==="alliance"?"formed an alliance with":"improved relations with";
   }
   treasury.gold-=cost;d.diplomacyUsed=true;
   return a.name+" "+text+" "+b.name+".";

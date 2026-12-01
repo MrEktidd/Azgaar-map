@@ -17,6 +17,9 @@ import { pactActive } from "./diplomacy";
 import { canFieldArmy } from "./campaign-battles";
 import { militaryAI } from "./military/military-ai";
 import { advanceArmies, queueOffensive } from "./military/army-orders";
+import { baseAt,cellAt } from "./military/campaign-pathfinding";
+import { recruitBatch, recruitmentOptions, recruitmentPrice, quoteRecruitment } from "./military/recruitment";
+export { recruitmentOptions,recruitmentPrice } from "./military/recruitment";
 import { knownRadius, regionDistances } from "./regional-rules";
 import type { LocalIncident } from "./rules";
 
@@ -91,41 +94,11 @@ export function measuredProgress(base:TurnBaseline,kind:TaskKind,now=snapshot(ba
     case "found":return livingStates().filter(s=>!base.nations.includes(s.i)&&!before.has(s.center)&&(migrations.includes(s.i)||pack.cells.c[s.center].some(j=>landOwner(j)===base.state))).length;
   }
 }
-export function recruitmentOptions(s:State):{name:string;count:number}[]{
-  const scale=options.map.units.population.scale;
-  const people=((s.rural||0)+(s.urban||0)*options.map.units.population.urbanization.rate)*scale;
-  const serving=(s.military??[]).reduce((sum,r)=>sum+Object.entries(r.u).reduce((n,[name,p])=>n+Military.getTroops(p)*(options.map.military.units.find(u=>u.name===name)?.crew||1),0),0);
-  const consumed=Accounts.getConsumption(s.i);
-  return options.map.military.units.filter(u=>u.type!=="naval").flatMap(u=>{
-    const count=Math.min(100,Math.floor((people*.025-serving)/Math.max(1,u.crew)));
-    if(count<1||u.goods?.length&&!u.goods.some(g=>(consumed[g]||0)>0))return [];
-    const equipped=Math.floor(count*(Military.getEquipped(s.i,{[u.name]:count/scale})[u.name]??0));
-    return equipped>0?[{name:u.name,count:equipped}]:[];
-  });
-}
-export function recruitmentPrice(unit:string):number{
-  const u=options.map.military.units.find(u=>u.name===unit);
-  return Math.max(1,Math.ceil((u?.crew??1)/4)+(u?.goods?.length??0));
-}
 export function affordableRecruitment(c:Campaign,s:State):{name:string;count:number}[]{
   return recruitmentOptions(s).map(u=>({...u,count:Math.min(u.count,Math.max(0,Math.floor(nation(c,s.i).gold/recruitmentPrice(u.name))))})).filter(u=>u.count>0);
 }
 export function recruitCampaign(c:Campaign,s:State,unit:string,count:number,burgId:number,regiment?:number):void{
-  const cost=recruitmentPrice(unit)*count;
-  if(!Number.isInteger(count)||count<1||nation(c,s.i).gold<cost)throw Error("Not enough gold or invalid recruitment quantity");
-  recruitNative(s,unit,count,burgId,regiment);nation(c,s.i).gold-=cost;
-}
-export function recruitNative(s:State,unit:string,count:number,burgId:number,regiment?:number):void{
-  const available=recruitmentOptions(s).find(u=>u.name===unit);
-  if(!available||!Number.isInteger(count)||count<1||count>available.count)throw Error("Not enough manpower or equipment");
-  const b=pack.burgs[burgId];
-  if(!b?.i||b.removed||b.state!==s.i)throw Error("Choose an owned settlement");
-  const existing=regiment===undefined?undefined:s.military?.find(r=>r.i===regiment&&!r.n);
-  if(regiment!==undefined&&(!existing||existing.cell!==b.cell))throw Error("Choose the settlement where this regiment is based.");
-  const id=existing?.i??Military.add(s.i,b.x,b.y);
-  const units=Object.fromEntries(Object.entries(existing?.u??{}).map(([name,p])=>[name,Military.getTroops(p)]));
-  units[unit]=(units[unit]||0)+count;
-  Military.setUnits(s.i,id,units);
+  recruitBatch(c,s,{[unit]:count},burgId,regiment,false);
 }
 export function foundNative(i:number,market=true):number{
   if(!isLand(i)||landOwner(i))throw Error("Choose neutral land");
@@ -229,7 +202,7 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
       if(f.building&&f.roads&&n.gold>=40&&roll<.81){const road=stateTrails(s.i)[0];if(road){investRoad(c,s,road.i);log(s.name+" invested in a road",[s.i]);continue;}}
       if(f.recruit&&roll<.85){
         const choice=pick(c,affordableRecruitment(c,s)),capital=capitalOf(s);
-        if(choice&&capital){const existing=s.military?.find(r=>!r.n&&r.cell===capital.cell);recruitCampaign(c,s,choice.name,choice.count,capital.i,existing?.i);log(s.name+" recruited "+choice.count+" "+choice.name,[s.i]);continue;}
+        if(choice&&capital){const existing=s.military?.find(r=>!r.n&&baseAt(r)===capital.cell&&cellAt(r)===capital.cell);const count=Math.min(choice.count,Math.floor(quoteRecruitment(s,{[choice.name]:1},capital.cell).available/Math.max(1,options.map.military.units.find(u=>u.name===choice.name)?.crew??1)));if(count<1)continue;recruitBatch(c,s,{[choice.name]:count},capital.i,existing?.i);log(s.name+" recruited "+count+" "+choice.name,[s.i]);continue;}
       }
       if(a.develop.length&&roll<.91){
         const i=pick(c,a.develop.filter(i=>landOwner(i)===s.i&&Development.isPeopled(i)));
@@ -285,7 +258,7 @@ export function spawnLocalRival(c:Campaign,player:number,log:Log,initial=false):
 function raiseLocalLevies(c:Campaign,state:State):void{
   const capital=capitalOf(state);
   const choice=recruitmentOptions(state).find(u=>options.map.military.units.some(t=>t.name===u.name&&t.type==="levies"));
-  if(capital&&choice)recruitNative(state,choice.name,Math.min(choice.count,8+Math.floor(random(c)*17)),capital.i);
+  if(capital&&choice){const count=Math.min(choice.count,Math.floor(quoteRecruitment(state,{[choice.name]:1},capital.cell).available/Math.max(1,options.map.military.units.find(u=>u.name===choice.name)?.crew??1)),8+Math.floor(random(c)*17));if(count>0)recruitBatch(c,state,{[choice.name]:count},capital.i,undefined,false);}
 }
 export function localIncident(c:Campaign,player:number):LocalIncident|undefined{
   const state=pack.states[player];if(!state?.i||state.removed)return;

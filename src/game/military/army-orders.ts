@@ -50,7 +50,8 @@ export function queueOffensive(c:Campaign,state:number,enemy:number,log:WarLog):
 export function advanceArmies(c:Campaign,log:WarLog):void{
   reconcileMilitary(c);const m=military(c);
   // Snapshot order list; no force gets a second movement budget during this season.
-  for(const o of [...m.orders]){
+  const queued=[...m.orders];if(queued.length){const offset=c.turn%queued.length;queued.push(...queued.splice(0,offset));}
+  for(const o of queued){
     const r=regiment(o.state,o.regiment);if(!r)continue;
     const key=regimentKey(o.state,o.regiment);
     if(m.engaged[key]===c.turn)continue;
@@ -72,7 +73,8 @@ export function advanceArmies(c:Campaign,log:WarLog):void{
       if(m.engaged[key]===c.turn)break;
     }
     if(arrived){
-      if(o.kind==="occupy"&&o.targetState&&occupy(c,o.state,destination))log(r.name+" occupied "+(pack.burgs[pack.cells.burg[destination]]?.name??"cell "+destination)+".",[o.state,o.targetState]);
+      if(p.cells.length===1&&o.targetState&&hostile(c,o.state,o.targetState)&&!engage(c,r,o.targetState,destination,log))continue;
+      if(o.kind==="occupy"&&o.targetState&&!m.occupations.some(x=>x.cell===destination&&x.occupier===o.state)&&occupy(c,o.state,destination))log(r.name+" occupied "+(pack.burgs[pack.cells.burg[destination]]?.name??"cell "+destination)+".",[o.state,o.targetState]);
       if(o.kind==="march"||o.kind==="return"||o.kind==="attack")m.orders=m.orders.filter(x=>x!==o);
       else o.path=[destination]; // garrison, defend, occupy remain stationed
     }
