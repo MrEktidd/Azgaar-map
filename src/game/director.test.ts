@@ -37,3 +37,5 @@ it("migrates old saves conservatively while preserving native-only reconciliatio
   reconcileProgress(fresh,2);progressTask(fresh,3);reconcileProgress(fresh,2);expect(fresh.done).toBe(5);
   reconcileProgress(fresh,7);expect(fresh.done).toBe(7);reconcileProgress(fresh,2);expect(fresh.done).toBe(5);
 });
+
+it("offers economic opportunities from actual import dependence and basic needs",()=>{const c=newCampaign(0,"economics");const f={...fact(1),foodImported:true,lowNeeds:true,importDependence:"Copper",exportable:true};const titles=new Set(Array.from({length:100},()=>createOpportunity(c,f).title));expect(titles.has("Secure the necessities")).toBe(true);expect(titles.has("Reduce import dependence")).toBe(true);expect(titles.has("An opportunity for commerce")).toBe(true);});

@@ -3,6 +3,10 @@ import { Development } from "@/model/society/development-generator";
 import { Goods } from "@/model/economy/goods-generator";
 import { Icons } from "@/model/icons";
 import { readSite, type PlacementContext, type SiteGood } from "./site-data";
+import { claimDetails, formatQuantity } from "../economy-intel";
+import { recruitmentOptions } from "../world-simulation";
+import { Accounts } from "@/model/economy/accounts";
+import { Military } from "@/model/political/military-generator";
 import { readDevelopment } from "./development-data";
 import { positionCard } from "./site-position";
 import "./site-card.css";
@@ -15,7 +19,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag:K,text="",cls=""):HTMLEle
 function icon(name:string){const node=el("span","","icon-"+name);node.setAttribute("aria-hidden","true");return node;}
 function title(parent:HTMLElement,name:string,glyph:string){const h=el("h3","","em-site-heading");h.append(icon(glyph),document.createTextNode(name));parent.append(h);}
 function row(parent:HTMLElement,label:string,value:string){const item=el("div","","em-site-row");item.append(el("span",label),el("strong",value));parent.append(item);}
-function goodIcon(good:SiteGood["good"]):SVGSVGElement{
+export function goodIcon(good:SiteGood["good"]):SVGSVGElement{
   const svg=document.createElementNS(svgNS,"svg");svg.setAttribute("viewBox","0 0 100 100");svg.setAttribute("aria-hidden","true");
   const circle=document.createElementNS(svgNS,"circle");circle.setAttribute("cx","50");circle.setAttribute("cy","50");circle.setAttribute("r","42");circle.setAttribute("fill",good.color);circle.setAttribute("stroke",Goods.getStroke(good.color));
   const use=document.createElementNS(svgNS,"use");use.setAttribute("href",Icons.href(good.icon));use.setAttribute("x","10");use.setAttribute("y","10");use.setAttribute("width","80");use.setAttribute("height","80");
@@ -26,6 +30,7 @@ function mount(){if(card)return card;card=el("aside","","em-site-card");card.id=
 function rebuild(i:number,context:PlacementContext){
   const p=mount();p.dataset.tool=context.tool;p.setAttribute("aria-label",context.tool==="develop"?"Cell development information":"Settlement site information");
   if(context.tool==="develop"){rebuildDevelopment(p,i,context);return;}
+  if(context.tool==="paint"||context.tool==="recruit"){rebuildAction(p,i,context);return;}
   const s=readSite(i,context);
   p.replaceChildren();p.dataset.cell=String(i);p.dataset.valid=String(s.valid);
   const head=el("header","","em-site-head");
@@ -96,8 +101,35 @@ function rebuildDevelopment(p:HTMLElement,i:number,context:PlacementContext){
   const note=el("div","Forecast assumes unchanged population and local modifiers. Industries require inputs, workers and market access; economy refreshes separately.","em-site-notes");p.append(note);
 }
 
+function rebuildAction(p:HTMLElement,i:number,c:PlacementContext){
+  p.replaceChildren();p.dataset.cell=String(i);p.dataset.valid=String(c.valid);
+  const state=pack.states[c.state],head=el("header","","em-site-head"),heading=el("div");
+  heading.append(el("small",c.tool==="paint"?"TERRITORIAL EXPANSION":"MILITARY RECRUITMENT"),el("h2",c.tool==="paint"?"Proposed land claim":pack.burgs[pack.cells.burg[i]]?.name||"Choose a settlement"));head.append(heading);p.append(head);
+  const verdict=el("div","","em-site-verdict");verdict.append(icon(c.valid?"ok-circled":"cancel-circled"),el("strong",c.valid?"Eligible":"Unavailable"),el("span",c.valid?"Click to confirm":c.tool==="paint"?"Choose neutral land connected to your frontier.":"Choose an owned settlement and an affordable unit quantity."));p.append(verdict);
+  const main=el("section","","em-dev-section");
+  if(c.tool==="paint"){
+    const cells=c.claim??[],a=claimDetails(cells);
+    title(main,"Territory acquired","flag");row(main,"Land cells","+"+cells.length);row(main,"Population","+"+formatQuantity(Math.round(a.people)));row(main,"Allowance",c.remaining===undefined?"Free setup":Math.max(0,c.remaining-cells.length)+" / "+c.remaining+" remaining after claim");
+    if(cells.length){row(main,"Avg. development",formatQuantity(a.development));row(main,"Culture",a.cultures.join(", "));row(main,"Religion",a.faiths.join(", "));
+      title(main,"Resource deposits","hammer");if(!a.deposits.length)main.append(el("small","No deposits"));else for(const g of a.deposits.slice(0,6))main.append(goodsItem(g));
+      title(main,"Local rural output / day","chart-line");if(!a.output.length)main.append(el("small","No recorded output at current technology"));else for(const g of a.output.slice(0,6))main.append(goodsItem({...g,quantity:Math.round(g.quantity*100)/100}));
+      if(a.output.length>6)main.append(el("small","+"+(a.output.length-6)+" more goods"));
+    }
+    p.append(main,el("div","Local production potential, not guaranteed market sales. The highlighted cells are the exact proposed claim.","em-site-notes"));
+  }else{
+    const u=options.map.military.units.find(u=>u.name===c.unit),limit=state?.i?recruitmentOptions(state).find(v=>v.name===c.unit)?.count??0:0;
+    title(main,"Recruitment capacity","users");row(main,"Unit",u?.name??"None");row(main,"Requested",String(c.count??0));row(main,"Available (equipped)",String(limit));
+    const existing=state?.military?.find(r=>r.i===c.regiment);
+    row(main,"Regiment",existing?.name??"New regiment");row(main,"Resulting troops",String(Military.getTroops(existing?.a??0)+(c.count??0)));
+    if(u){title(main,"Unit characteristics","flag");row(main,"Attack / defence",u.attack+" / "+u.defense);row(main,"Speed",u.speed+" km/h");row(main,"Morale",String(u.morale));row(main,"Crew per unit",String(u.crew));
+      title(main,"Equipment access (last run)","hammer");const used=Accounts.getConsumption(c.state);for(const id of u.goods??[]){const g=options.map.goods.find(g=>g.i===id);if(g)row(main,g.name,formatQuantity(used[id]||0)+" consumed/day");}if(!u.goods?.length)main.append(el("small","No manufactured equipment required."));
+    }
+    if(state?.i)row(main,"Current battle upkeep",formatQuantity(Military.getBattleUpkeep(state.i)*100)+"%");
+    p.append(main,el("div","Capacity is based on national manpower and equipment from the last economy run. Future upkeep depends on taxes and supply.","em-site-notes"));
+  }
+}
 export function showSiteCard(i:number,context:PlacementContext,x:number,y:number):void{
-  const p=mount(),key=[i,context.tool,context.state,context.valid,context.minimumLand,context.setup].join(":");
+  const p=mount(),key=[i,context.tool,context.state,context.valid,context.minimumLand,context.setup,context.claim?.join(","),context.remaining,context.unit,context.count,context.regiment].join(":");
   if(key!==lastKey){rebuild(i,context);lastKey=key;}
   p.hidden=false;shown=true;document.body.classList.add("empires-site-active");
   const header=document.querySelector(".ko-top")?.getBoundingClientRect();

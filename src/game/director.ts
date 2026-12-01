@@ -3,7 +3,7 @@ import { random, type Campaign, type DirectorState, type HistoricalTask, type Op
 export type Facts = {
   id: number; frontier: number; empty: number; market: number; recruit: boolean;
   develop: number; rebels: number; cede: number; prosperity: number; stability: number;
-  food: boolean; building: boolean; roads?: number; trails?: number; migration?: boolean; expansion?: number; land?: number;
+  food: boolean; building: boolean; foodImported?: boolean; lowNeeds?: boolean; importDependence?: string; exportable?: boolean; roads?: number; trails?: number; migration?: boolean; expansion?: number; land?: number;
 };
 export function director(c: Campaign): DirectorState {
   return c.director ??= { mode:"director",last:0,seen:{},opportunity:null,completed:0 };
@@ -52,6 +52,9 @@ export function createOpportunity(c:Campaign,f:Facts):Opportunity {
   add("cede","A frontier defeat","Enemy forces demand concessions. Choose a border cell to surrender.",1,Math.min(3,f.cede),2,["develop"]);
   add("found","A people on the move","An expedition seeks a new homeland. Found an independent kingdom on neutral land, near or far from its origin.",0,1,2,["settle","develop"]);
   add("trail","Paths between peoples","Choose a route between two settlements. Add waypoints to shape its course.",0,1,5,["market","develop"]);
+  if(f.foodImported||f.lowNeeds)add("expand","Secure the necessities","Households depend on imported food or struggle to meet basic needs. Seek productive land and local resources.",0,Math.min(18,Math.max(1,f.expansion??3)),10,["develop","trail","market"]);
+  if(f.importDependence)add("develop","Reduce import dependence","The realm relies on imported "+f.importDependence+". Investigate local deposits and technology to diversify production.",0,1,8,["expand","market","trail"]);
+  if(f.exportable)add("market","An opportunity for commerce","Recorded output and trade suggest opportunities to connect producers and markets.",0,1,7,["trail","road","develop"]);
   add("road","The roads of commerce","Invest in upgrading an established trail to a road.",0,1,3,["market","develop"]);
   const pool=director(c).mode==="ruler"?choices.filter(v=>!['found','secede','cede'].includes(v.major.kind)):choices;
   const chosen=weighted(c,pool.map(v=>({value:v,weight:v.weight})));

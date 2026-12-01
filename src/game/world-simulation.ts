@@ -12,6 +12,8 @@ import { Cultures } from "@/model/society/cultures-generator";
 import { Development } from "@/model/society/development-generator";
 import { creditTurn, frontier, frontierBrush, pathBetween, nation, random, type Campaign, type TurnBaseline, type TaskKind } from "./rules";
 import type { Facts } from "./director";
+import { economicSignals } from "./economy-intel";
+import { pactActive } from "./diplomacy";
 import { canFieldArmy, fightCampaignBattle } from "./campaign-battles";
 import { knownRadius, regionDistances } from "./regional-rules";
 import type { LocalIncident } from "./rules";
@@ -165,7 +167,7 @@ export function surveyWorld():WorldNation[]{
     // At very low development food can be subsistence rather than recorded market output.
     const food=has("food")||(s.rural||0)>0;
     const building=has("construction");
-    return {state:s,sites:a,facts:{id:s.i,frontier:a.frontier.length,empty:(s.cells??0)>=Math.max(10,towns(s.i).length*8)?a.empty.length:0,land:s.cells??0,expansion:expansionSize(s),roads:stateTrails(s.i).length,trails:routePairs(s.i).length,migration,market:a.market.length,recruit:recruitmentOptions(s).length>0,develop:a.develop.length,rebels:a.rebels.length,cede:a.cede.length,prosperity:Accounts.ofState(s.i)?.prosperity??.4,stability:Stability.get(s.i)?.stability??.5,food,building}};
+    return {state:s,sites:a,facts:{id:s.i,frontier:a.frontier.length,empty:(s.cells??0)>=Math.max(10,towns(s.i).length*8)?a.empty.length:0,land:s.cells??0,expansion:expansionSize(s),roads:stateTrails(s.i).length,trails:routePairs(s.i).length,migration,market:a.market.length,recruit:recruitmentOptions(s).length>0,develop:a.develop.length,rebels:a.rebels.length,cede:a.cede.length,prosperity:Accounts.ofState(s.i)?.prosperity??.4,stability:Stability.get(s.i)?.stability??.5,food,building,...(s.i===pack.states[s.i]?.i?{...(()=>{const e=economicSignals(s.i);return {foodImported:e.foodImported,lowNeeds:e.lowNeeds,importDependence:e.dependence,exportable:e.exportable};})()}: {})}};
   });
 }
 export function rerunEconomy():void{Pack.markChanged();Markets.expand();Production.regenerate();Pack.markChanged();}
@@ -180,7 +182,7 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
     if(s.removed||s.i===featured)continue;
     const roll=random(c), n=nation(c,s.i);
     const neighbors=(s.neighbors??[]).map(id=>pack.states[id]).filter(t=>t?.i&&!t.removed);
-    const enemies=neighbors.filter(t=>s.diplomacy?.[t.i]==="Enemy");
+    const enemies=neighbors.filter(t=>s.diplomacy?.[t.i]==="Enemy"&&!pactActive(c,s.i,t.i));
     const other=pick(c,neighbors);
     try{
       if(enemies.length&&roll<.17){
@@ -198,7 +200,7 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
           }
         }
       }
-      if(other&&roll<.22){
+      if(other&&roll<.22&&!pactActive(c,s.i,other.i)){
         const relation=s.diplomacy?.[other.i];
         const next=relation==="Enemy"?"Neutral":relation==="Ally"?"Friendly":relation==="Rival"?"Enemy":relation==="Friendly"?"Ally":f.stability<.45?"Rival":"Friendly";
         States.setRelation(s.i,other.i,next);log(s.name+" and "+other.name+": "+next,[s.i,other.i]);continue;
@@ -289,12 +291,13 @@ export function localIncident(c:Campaign,player:number):LocalIncident|undefined{
   if(rebels.length&&c.turn>3&&random(c)<Math.max(.015,(.55-stability)*.30)){
     return {kind:"rebellion",actor:player,target:player,burg:pick(c,rebels).i};
   }
-  const hostile=[...known].map(id=>pack.states[id]).filter(s=>["Rival","Enemy"].includes(state.diplomacy?.[s.i]??"Neutral")&&canFieldArmy(s));
+  const hostile=[...known].map(id=>pack.states[id]).filter(s=>["Rival","Enemy"].includes(state.diplomacy?.[s.i]??"Neutral")&&canFieldArmy(s)&&!pactActive(c,player,s.i));
   if(hostile.length&&c.turn>=2&&random(c)<(c.turn===2?.75:.30))return {kind:"raid",actor:pick(c,hostile).i,target:player};
 }
 export function skirmish(c:Campaign,attackerId:number,defenderId:number,log:Log):string{
   const attacker=pack.states[attackerId],defender=pack.states[defenderId];
   if(!attacker?.i||attacker.removed||!defender?.i||defender.removed||attackerId===defenderId)throw Error("A combatant no longer exists.");
+  if(pactActive(c,attackerId,defenderId))throw Error("A non-aggression pact is in force.");
   const result=fightCampaignBattle(c,attacker,defender);
   let message=result.message;
   if(result.winner!==null){
@@ -314,6 +317,7 @@ export function resolveIncident(c:Campaign,choice:"fight"|"pay"|"ignore",log:Log
       const n=nation(c,target.i);if(n.gold<25)throw Error("You need 25 G to pay tribute.");
       n.gold-=25;nation(c,actor.i).gold+=25;event.resolved=target.name+" paid tribute to "+actor.name+" and avoided battle.";log(event.resolved,[target.i,actor.i]);return;
     }
+    if(pactActive(c,actor.i,target.i)){event.resolved="The raid was called off under a non-aggression pact.";log(event.resolved,[target.i,actor.i]);return;}
     if(!canFieldArmy(actor)){event.resolved="The raiders disbanded before attacking.";return;}
     event.resolved=skirmish(c,actor.i,target.i,log);
   }else{

@@ -23,9 +23,11 @@ import { applyLosses, capitalOf, canFound, cedeTo, claimPreview, foundNative, is
 import { createWorkspace, mountWorkspace, gameRequested, GAME_NAME, gameRelease, syncHeader } from "./interface/workspace";
 import { nextDevelopment } from "./development-rules";
 import { BattleScreen } from "@/controllers/political/battle/battle-screen";
+import { economicRows, economicSignals, formatQuantity } from "./economy-intel";
+import { diplomacy, diplomaticCost, pactActive, relationOptions, type DiplomaticAction } from "./diplomacy";
 import { canFieldArmy } from "./campaign-battles";
 import { highlightNation, clearNationHighlight } from "./interface/nation-highlight";
-import { showSiteCard, hideSiteCard, siteCardVisible } from "./interface/site-card";
+import { goodIcon, showSiteCard, hideSiteCard, siteCardVisible } from "./interface/site-card";
 import "./interface/theme.css";
 
 type SaveFile = { format: "kingdomos-campaign"; world: string; campaign: Campaign };
@@ -39,7 +41,8 @@ let panel:HTMLElement,selectedCell=-1,hoverCell=-1,brush=3,tool:Tool="inspect",s
 let nationName="",capitalName="",burgName="",unit="",count=10,regiment=-1;
 let trailCells:number[]=[];
 let inspected=0, eventsCollapsed=false, reportOpen=false, statsOpen=false;
-let sideTab:"history"|"nation"|"campaign"="history";
+let sideTab:"history"|"nation"|"economy"|"campaign"="history";
+let economyFilter="";let economyMode="all";
 const statOptions=["year","turn","kingdom","nations","burgs","population","treasury"] as const;
 type Stat=typeof statOptions[number];
 let stats:Stat[]=["year","turn","kingdom","nations"];
@@ -93,7 +96,7 @@ function nextOpportunity():void{
   const c=requireGame(),d=director(c),f=selectFeatured(c,surveyWorld().map(v=>v.facts));
   d.opportunity=f?(d.mode==="ruler"?rulerOpportunity(c,f,troopCount(pack.states[f.id])>0):createOpportunity(c,f)):null;c.active=f?.id??0;c.crisis=null;inspected=c.active;
   d.baseline=f?snapshot(f.id):undefined;d.legacyCredit=false;d.migrationFoundings=[];trailCells=[];
-  d.regional=undefined;d.regionalResolved=false;d.raidUsed=false;d.yearActions=[];
+  d.regional=undefined;d.regionalResolved=false;d.raidUsed=false;d.diplomacyUsed=false;d.pacts=d.pacts?.filter(p=>p.until>c.turn);d.yearActions=[];
   d.incident=d.mode==="ruler"&&f?localIncident(c,f.id):undefined;
   const nearby=f?(pack.states[f.id].neighbors??[]).filter(id=>id&&pack.states[id]&&!pack.states[id].removed&&["Neutral","Suspicion","Rival","Friendly"].includes(pack.states[f.id].diplomacy?.[id]??"Neutral")):[];
   if(f&&nearby.length&&c.turn%7===0)d.regional=nearby[0];
@@ -200,7 +203,7 @@ function previewCells(i:number):number[]{
   if(tool==="road")return owned&&roadAt(s.i,i)?[i]:[];
   if(tool==="market")return owned&&b?.i&&!isMarket(b.i)?[i]:[];
   if(tool==="develop")return owned&&Development.isPeopled(i)&&Development.ofCell(i)<100?[i]:[];
-  if(tool==="recruit")return owned&&b?.i?[i]:[];
+  if(tool==="recruit")return owned&&b?.i&&Number.isInteger(count)&&count>0&&count<=(recruitmentOptions(s).find(u=>u.name===unit)?.count??0)?[i]:[];
   if(tool==="secede")return owned&&b?.i&&!b.capital?[i]:[];
   if(tool==="cede")return cedeTo(s,i)?[i]:[];
   return [];
@@ -272,7 +275,7 @@ function syncNativeChrome():void{
 function saveCampaign(): void {
   reconcile();clearNationHighlight();
   document.getElementById("ko-preview")?.remove();
-  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"||tool==="develop"))hideSiteCard(); document.getElementById("ko-selection")?.remove();
+  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit"))hideSiteCard(); document.getElementById("ko-selection")?.remove();
   const data: SaveFile = { format: "kingdomos-campaign", world: Save.prepareMapData(), campaign: requireGame() };
   drawPreview(); drawSelection();
   const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
@@ -353,6 +356,32 @@ function renderIntel(p:HTMLElement,s:State):void{
   for(const g of goods)p.append(elem("small",g.name+" · Made "+nfmt((out[g.i]||0)/(g.value||1))+" · In "+nfmt(trade.importedUnits[g.i]||0)+" · Out "+nfmt(trade.exportedUnits[g.i]||0)));
   p.append(elem("small","Regiments: "+(s.military?.length??0)+" · Land/sea power "+nfmt(Military.getPower(s.i))));
 }
+function renderEconomy(p:HTMLElement,c:Campaign,s:State){
+  const n=nation(c,s.i),a=Accounts.ofState(s.i),trade=Accounts.getTrade(s.i),signals=economicSignals(s.i);
+  p.append(elem("h2",s.name+" · Economy"),elem("small","Last representative day · campaign gold credited once per year"));
+  const stats=elem("div","","ko-econ-stats");
+  for(const [label,value] of [["Treasury",formatQuantity(n.gold)+" G"],["Last annual income",formatQuantity(n.income)+" G"],["Daily native net",formatQuantity(s.economy.treasury)],["Prosperity",a?.prosperity==null?"No data":Math.round(a.prosperity*100)+"%"],["Daily imports",formatQuantity(trade.imports)],["Daily exports",formatQuantity(trade.exports)]]){
+    const cell=elem("div");cell.append(elem("small",label),elem("strong",value));stats.append(cell);
+  }p.append(stats);
+  const notes=elem("div","","ko-econ-notes");
+  if(signals.lowNeeds)notes.append(elem("p","Basic needs are poorly met in the last economic run."));
+  if(signals.foodImported)notes.append(elem("p","Food depends on imports: consider fertile land or secure trade."));
+  if(signals.dependence)notes.append(elem("p","Import reliance: "+signals.dependence+"."));
+  if(!notes.childElementCount)notes.append(elem("small","No major import-reliance or basic-needs warning identified."));
+  p.append(notes);
+  button(p,"Refresh economy",()=>{rerunEconomy();status="Economy refreshed; treasury and year unchanged.";});
+  p.append(elem("h3","Resource balance"));
+  const filters=elem("div");select(filters,"Show",[["all","All active goods"],["imports","Import reliant"],["exports","Exports"],["deficit","Negative recorded balance"]],economyMode,v=>{economyMode=v;});p.append(filters);
+  const search=elem("input");search.placeholder="Search goods…";search.value=economyFilter;search.setAttribute("aria-label","Search goods");p.append(search);
+  const table=elem("table","","ko-econ-table");
+  const draw=()=>{table.replaceChildren();const head=elem("tr");for(const label of ["Good","Made","Used","In","Out","Net"])head.append(elem("th",label));table.append(head);
+    const rows=economicRows(s.i).filter(r=>r.good.name.toLowerCase().includes(economyFilter.toLowerCase())&&(economyMode==="all"||economyMode==="imports"&&r.imports>r.made||economyMode==="exports"&&r.exports>0||economyMode==="deficit"&&r.balance<-.005));
+    for(const r of rows){const tr=elem("tr"),name=elem("td");name.append(goodIcon(r.good),document.createTextNode(r.good.name));tr.append(name);for(const value of [r.made,r.consumed,r.imports,r.exports,r.balance])tr.append(elem("td",formatQuantity(value)));tr.lastElementChild?.classList.add(r.balance<-.005?"ko-negative":"ko-positive");table.append(tr);}
+    if(!rows.length){const tr=elem("tr"),td=elem("td","No matching recorded goods.");td.colSpan=6;tr.append(td);table.append(tr);}
+  };search.oninput=()=>{economyFilter=search.value;draw();};draw();p.append(table,elem("small","Used = actual consumption, not unmet demand. Net = made + imports − exports − used; not accumulated inventory. Local rural output outside markets may be absent."));
+  p.append(elem("h3","Trade partners"));for(const [id,v] of trade.partners)p.append(elem("small",(pack.states[id]?.name??"Neutral lands")+" · Imports "+formatQuantity(v.imports)+" · Exports "+formatQuantity(v.exports)));
+  if(status)p.append(elem("p",status,"ko-status"));
+}
 function watchLatestBattle(before:number|undefined):void{
   const latest=director(requireGame()).battles?.[0];
   if(!latest||latest.event===before){status+=" No tactical replay was created.";return;}
@@ -381,7 +410,7 @@ function render():void{
   arrow.classList.add("options","ko-arrow");arrow.setAttribute("aria-label",collapsed?"Open Empires panel":"Collapse Empires panel");arrow.setAttribute("aria-expanded",String(!collapsed));
   workspace.side.classList.toggle("ko-collapsed",collapsed);
   if(!collapsed){
-    for(const [id,label] of (campaign&&!inSetup()?[["history","History"],["nation","Nation"],["campaign","Campaign"]] as const:[["history",campaign?"Setup":"New world"]] as const)){
+    for(const [id,label] of (campaign&&!inSetup()?[["history","History"],["nation","Nation"],["economy","Economy"],["campaign","Campaign"]] as const:[["history",campaign?"Setup":"New world"]] as const)){
       const b=button(workspace.tabs,label,()=>{sideTab=id;});b.classList.add("options");if(sideTab===id||!campaign||inSetup())b.classList.add("active");
     }
   }
@@ -419,6 +448,7 @@ function render():void{
   if(!setup){button(controls,"Chronicle",()=>{chooseTool("inspect");openTab("toolsTab");document.getElementById("openChronicleButton")?.click();});button(controls,"Annual report",()=>{reportOpen=!reportOpen;sideTab="history";},!d.report);button(controls,d.objective?"Objective "+Math.min(d.completed,20)+"/20":"Set optional objective",()=>{d.objective=d.objective?undefined:"chronicle";},false,"Participate in 20 historical years; endless play remains available.");}
   if(setup||sideTab==="nation")workspace.content.append(p);
   if(setup||sideTab==="campaign")workspace.content.append(controls);
+  if(!setup&&sideTab==="economy"&&s){const economy=elem("section","","ko-economy");renderEconomy(economy,c,s);workspace.content.append(economy);}
   if(setup){
     const guide=elem("section","","ko-guide"),land=s?.cells??0,settlements=s?towns(s.i).length:0,step=!s?1:settlements>=2?4:!setupCanSettle(s)?2:3;
     const progress=elem("div","","ko-steps");["Capital","Territory","Settlement","History"].forEach((label,i)=>progress.append(elem("span",(i+1)+". "+label,i+1===step?"ko-now":i+1<step?"ko-done":"")));guide.append(progress);
@@ -460,9 +490,9 @@ function render():void{
       const neighbors=[...known.nations].map(id=>pack.states[id]).sort((a,b)=>Number(["Rival","Enemy"].includes(s.diplomacy?.[b.i]??"Neutral"))-Number(["Rival","Enemy"].includes(s.diplomacy?.[a.i]??"Neutral"))||a.name.localeCompare(b.name));
       const list=elem("div","","ko-known-nations");
       for(const rival of neighbors){
-        const relation=s.diplomacy?.[rival.i]??"Neutral",hostile=["Rival","Enemy"].includes(relation);
+        const relation=s.diplomacy?.[rival.i]??"Neutral",pact=pactActive(c,s.i,rival.i),hostile=["Rival","Enemy"].includes(relation)&&!pact;
         const row=elem("div","","ko-task ko-known-nation");row.dataset.state=String(rival.i);
-        row.append(nationHeading(rival),elem("small",troopCount(rival)+" troops · "+relation));
+        row.append(nationHeading(rival),elem("small",troopCount(rival)+" troops · "+relation+(pact?" · Non-aggression pact":"")));
         row.onpointerenter=()=>highlightNation(rival.i);row.onpointerleave=clearNationHighlight;
         button(row,"Focus",()=>focus(rival,true));
         if(hostile){
@@ -470,6 +500,10 @@ function render():void{
           button(row,"Launch skirmish",()=>launch(false),!!d.raidUsed||!canFieldArmy(s));
           button(row,"Launch & watch",()=>launch(true),!!d.raidUsed||!canFieldArmy(s)||!canFieldArmy(rival));
         }
+        const actions=relationOptions(relation);
+        if(actions.length){const details=elem("details");details.append(elem("summary","Diplomacy"));const names:Record<DiplomaticAction,string>={improve:"Improve relations",trade:"Trade agreement",peace:"Offer peace",alliance:"Alliance",pact:"Non-aggression pact",tribute:"Demand tribute"};
+          for(const action of actions)button(details,names[action]+(diplomaticCost[action]?" ("+diplomaticCost[action]+" G)":""),()=>{if(!knownRegion(s.i).nations.has(rival.i))throw Error("Nation is no longer known.");status=diplomacy(c,s,rival,action);record(status,[s.i,rival.i]);(d.yearActions??=[]).push(status);if(action==="trade")rerunEconomy();redraw();},!!d.diplomacyUsed||nation(c,s.i).gold<diplomaticCost[action]||(pact&&(action==="pact"||action==="tribute")));
+          details.append(elem("small","One diplomatic action per year. Proposals use simplified deterministic acceptance rules."));row.append(details);}
         list.append(row);
       }
       if(!neighbors.length)list.append(elem("small","No other known nations yet."));
@@ -497,7 +531,7 @@ function render():void{
 }
 function drawPreview():void{
   document.getElementById("ko-preview")?.remove();
-  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"||tool==="develop"))hideSiteCard();
+  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit"))hideSiteCard();
   if(collapsed||!campaign||tool==="inspect"||(hoverCell<0&&!trailCells.length))return;
   const view=document.getElementById("viewbox");if(!view)return;
   const group=document.createElementNS("http://www.w3.org/2000/svg","g");group.id="ko-preview";group.setAttribute("pointer-events","none");
@@ -534,8 +568,8 @@ function mount():void{
     document.addEventListener("pointermove",e=>{
       if(!campaign||collapsed||busy||options.app.mode||tool==="inspect"||e.buttons){hideSiteCard();return;}
       const id=mapCell(e)??-1;if(id!==hoverCell){hoverCell=id;drawPreview();}
-      if(id<0||!(tool==="found"||tool==="settle"||tool==="develop")){hideSiteCard();return;}
-      try{const s=current();showSiteCard(id,{tool,state:s?.i??0,valid:previewCells(id).length>0,minimumLand:s?Math.max(10,towns(s.i).length*8):10,setup:!!inSetup()},e.clientX,e.clientY);}catch(error){hideSiteCard();console.warn("Site card failed",error);}
+      if(id<0||!(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit")){hideSiteCard();return;}
+      try{const s=current(),cells=previewCells(id),t=taskFor(tool);showSiteCard(id,{tool,state:s?.i??0,valid:cells.length>0,minimumLand:s?Math.max(10,towns(s.i).length*8):10,setup:!!inSetup(),claim:tool==="paint"?cells:undefined,remaining:t?t.max-t.done:undefined,unit,count,regiment},e.clientX,e.clientY);}catch(error){hideSiteCard();console.warn("Site card failed",error);}
     },true);
     document.addEventListener("pointerdown",()=>hideSiteCard(),true);
     document.addEventListener("pointercancel",hideSiteCard,true);
@@ -554,7 +588,7 @@ function mount():void{
     document.addEventListener("keyup",e=>{if(campaign&&e.shiftKey&&tool!=="inspect"){tool="inspect";trailCells=[];hoverCell=-1;drawPreview();}},true);
     document.addEventListener("keydown",e=>{if(e.key==="Escape"&&campaign&&!collapsed&&tool!=="inspect"&&!options.app.mode){chooseTool("inspect");render();}});
     window.addEventListener("kingdomos:map-tooltip",e=>{
-      if(campaign&&!collapsed&&!options.app.mode&&(tool==="found"||tool==="settle"||tool==="develop")&&siteCardVisible())e.preventDefault();
+      if(campaign&&!collapsed&&!options.app.mode&&(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit")&&siteCardVisible())e.preventDefault();
     });
   }render();
 }

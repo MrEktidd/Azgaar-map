@@ -213,6 +213,7 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
       if(cell===undefined)throw Error("No nearby land for rival fixture");
       const [x,y]=cells.p[cell];enemy=fmg.States.add(x,y);
     }
+    if(enemy===undefined)throw Error("No nearby rival");
     const unit=fmg.options.map.military.units.find((u:{type:string})=>u.type==="levies").name;
     for(const nation of [id,enemy]){
       const capital=pack.burgs[pack.states[nation].capital];
@@ -231,6 +232,10 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await expect(page.locator("#empires-nation-highlight")).toHaveAttribute("pointer-events","none");
   await page.getByRole("button",{name:"Sync tasks"}).hover();
   await expect(page.locator("#empires-nation-highlight")).toHaveCount(0);
+  await page.getByRole("button",{name:"Economy",exact:true}).click();
+  await expect(page.locator(".ko-economy")).toContainText("Resource balance");
+  await expect(page.locator(".ko-economy")).toContainText("actual consumption");
+  await page.getByRole("button",{name:"History",exact:true}).click();
   const battleBefore=await page.evaluate(()=>pack.events.filter(e=>e.type==="battle").length);
   await rivalRow.getByRole("button",{name:"Launch & watch"}).click();
   await expect(page.locator("#battleLayout.watching")).toBeVisible({timeout:60000});

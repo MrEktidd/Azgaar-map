@@ -5,8 +5,8 @@ import { convertTemperature, getCellPopulation, getDistance, getFriendlyHeight, 
 import type { Good } from "@/types/economy";
 import { settlementScore, isLand } from "../world-simulation";
 
-export type SiteTool = "found" | "settle" | "develop";
-export type PlacementContext = { tool:SiteTool; state:number; valid:boolean; minimumLand:number; setup:boolean };
+export type SiteTool = "found" | "settle" | "develop" | "paint" | "recruit";
+export type PlacementContext = { tool:SiteTool; state:number; valid:boolean; minimumLand:number; setup:boolean; claim?:number[]; remaining?:number; unit?:string; count?:number; regiment?:number };
 export type SiteGood = { good:Good; quantity:number };
 export function readSite(i:number, context:PlacementContext){
   const {cells}=pack;
