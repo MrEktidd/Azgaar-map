@@ -14,7 +14,9 @@ import { creditTurn, frontier, frontierBrush, pathBetween, nation, random, type 
 import type { Facts } from "./director";
 import { economicSignals } from "./economy-intel";
 import { pactActive } from "./diplomacy";
-import { canFieldArmy, fightCampaignBattle } from "./campaign-battles";
+import { canFieldArmy } from "./campaign-battles";
+import { militaryAI } from "./military/military-ai";
+import { advanceArmies, queueOffensive } from "./military/army-orders";
 import { knownRadius, regionDistances } from "./regional-rules";
 import type { LocalIncident } from "./rules";
 
@@ -199,25 +201,11 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
     const enemies=neighbors.filter(t=>s.diplomacy?.[t.i]==="Enemy"&&!pactActive(c,s.i,t.i));
     const other=pick(c,neighbors);
     try{
-      if(enemies.length&&roll<.17){
-        const enemy=pick(c,enemies), ours=Military.getPower(s.i), theirs=Military.getPower(enemy.i);
-        if(canFieldArmy(s)){
-          if(ours>theirs*3&&enemy.cells&&enemy.cells<=4&&random(c)<.22){
-            States.merge(s.i,[enemy.i]);log(s.name+" annexed "+enemy.name,[s.i,enemy.i]);continue;
-          }
-          const cell=pick(c,Array.from(pack.cells.i).filter(i=>landOwner(i)===enemy.i&&cedeTo(enemy,i)===s.i));
-          if(cell!==undefined){
-            const result=fightCampaignBattle(c,s,enemy,cell);
-            if(result.winner===s.i){States.setCells(s.i,[cell]);log(result.message+" "+s.name+" captured a frontier cell.",[s.i,enemy.i]);}
-            else log(result.message,[s.i,enemy.i]);
-            continue;
-          }
-        }
-      }
+      if(enemies.length&&roll<.45&&militaryAI(c,s.i,log))continue;
       if(other&&roll<.22&&!pactActive(c,s.i,other.i)){
         const relation=s.diplomacy?.[other.i];
-        const next=relation==="Enemy"?"Neutral":relation==="Ally"?"Friendly":relation==="Rival"?"Enemy":relation==="Friendly"?"Ally":f.stability<.45?"Rival":"Friendly";
-        States.setRelation(s.i,other.i,next);log(s.name+" and "+other.name+": "+next,[s.i,other.i]);continue;
+        const next=relation==="Enemy"?"Enemy":relation==="Ally"?"Friendly":relation==="Rival"?"Enemy":relation==="Friendly"?"Ally":f.stability<.45?"Rival":"Friendly";
+        if(next!==relation){States.setRelation(s.i,other.i,next);log(s.name+" and "+other.name+": "+next,[s.i,other.i]);continue;}
       }
       if(f.stability<.45&&a.rebels.length&&roll<.30){
         const b=pick(c,a.rebels),id=secedeNative(s,b);nation(c,id);log(pack.burgs[b].name+" broke away from "+s.name,[s.i,id]);continue;
@@ -254,6 +242,7 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
     const i=pick(c,candidates);
     if(i!==undefined)try{const id=foundNative(i);nation(c,id);log(pack.states[id].name+" emerged independently",[id]);}catch(e){console.warn("Autonomous founding skipped",e);}
   }
+  advanceArmies(c,log);
   States.collectStatistics();
   rerunEconomy();
   const rates=new Map<number,number>();
@@ -300,27 +289,19 @@ function raiseLocalLevies(c:Campaign,state:State):void{
 }
 export function localIncident(c:Campaign,player:number):LocalIncident|undefined{
   const state=pack.states[player];if(!state?.i||state.removed)return;
-  const known=knownRegion(player).nations, stability=Stability.get(player)?.stability??.5;
+  const stability=Stability.get(player)?.stability??.5;
   const rebels=towns(player).filter(b=>!b.capital);
   if(rebels.length&&c.turn>3&&random(c)<Math.max(.015,(.55-stability)*.30)){
     return {kind:"rebellion",actor:player,target:player,burg:pick(c,rebels).i};
   }
-  const hostile=[...known].map(id=>pack.states[id]).filter(s=>["Rival","Enemy"].includes(state.diplomacy?.[s.i]??"Neutral")&&canFieldArmy(s)&&!pactActive(c,player,s.i));
-  if(hostile.length&&c.turn>=2&&random(c)<(c.turn===2?.75:.30))return {kind:"raid",actor:pick(c,hostile).i,target:player};
+  // Raids are now actual army orders, not independent random battles.
 }
 export function skirmish(c:Campaign,attackerId:number,defenderId:number,log:Log):string{
   const attacker=pack.states[attackerId],defender=pack.states[defenderId];
   if(!attacker?.i||attacker.removed||!defender?.i||defender.removed||attackerId===defenderId)throw Error("A combatant no longer exists.");
   if(pactActive(c,attackerId,defenderId))throw Error("A non-aggression pact is in force.");
-  const result=fightCampaignBattle(c,attacker,defender);
-  let message=result.message;
-  if(result.winner!==null){
-    const loser=result.winner===attackerId?defenderId:attackerId;
-    const from=nation(c,loser),loot=Math.max(0,Math.min(25,Math.floor(from.gold)));
-    from.gold-=loot;nation(c,result.winner).gold+=loot;
-    if(loot)message+=" "+pack.states[result.winner].name+" took "+loot+" G.";
-  }
-  log(message,[attackerId,defenderId]);return message;
+  if(!queueOffensive(c,attackerId,defenderId,log))throw Error("No idle regiment can reach a neighboring frontier.");
+  return attacker.name+" mobilized an offensive against "+defender.name+".";
 }
 export function resolveIncident(c:Campaign,choice:"fight"|"pay"|"ignore",log:Log):void{
   const event=c.director?.incident;if(!event||event.resolved)return;
@@ -333,7 +314,7 @@ export function resolveIncident(c:Campaign,choice:"fight"|"pay"|"ignore",log:Log
     }
     if(pactActive(c,actor.i,target.i)){event.resolved="The raid was called off under a non-aggression pact.";log(event.resolved,[target.i,actor.i]);return;}
     if(!canFieldArmy(actor)){event.resolved="The raiders disbanded before attacking.";return;}
-    event.resolved=skirmish(c,actor.i,target.i,log);
+    event.resolved=queueOffensive(c,actor.i,target.i,log)?actor.name+" mobilized a frontier offensive.":"The raiders could not reach a legal frontier objective.";
   }else{
     const b=event.burg===undefined?undefined:pack.burgs[event.burg];
     if(!b?.i||b.removed||b.capital||b.state!==target.i){event.resolved="The dispute lapsed.";return;}

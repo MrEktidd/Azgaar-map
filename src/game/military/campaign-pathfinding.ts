@@ -11,10 +11,10 @@ export const land=(i:number)=>i>=0&&i<pack.cells.i.length&&pack.cells.h[i]>=20;
 export const hostile=(c:Campaign,a:number,b:number)=>a!==b&&isLiving(a)&&isLiving(b)&&pack.states[a].diplomacy?.[b]==="Enemy"&&!pactActive(c,a,b);
 export function access(c:Campaign,id:number,i:number,enemy?:number):boolean{
   if(!land(i))return false;
-  const owner=pack.cells.state[i];return !owner||owner===id||owner===enemy&&hostile(c,id,owner)||pack.states[id]?.diplomacy?.[owner]==="Ally"&&!pactActive(c,id,owner)&&isLiving(owner);
+  const owner=pack.cells.state[i];return !owner||owner===id||owner===enemy&&hostile(c,id,owner)||pack.states[id]?.diplomacy?.[owner]==="Ally"&&isLiving(owner);
 }
 export function edgeCost(a:number,b:number):number{
-  const [x,y]=pack.cells.p[a],[u,v]=pack.cells.p[b],km=Math.hypot(x-u,y-v)*options.map.units.distance.scale/(getKmInDistanceUnit()||1);
+  const [x,y]=pack.cells.p[a],[u,v]=pack.cells.p[b],km=Math.hypot(x-u,y-v)*options.map.units.distance.scale*(getKmInDistanceUnit()||1);
   const road=!!pack.cells.routes?.[a]?.[b];
   const biome=pack.biomes?.[pack.cells.biome[b]]?.cost??10;
   const terrain=Math.max(1,Math.min(12,biome/10))*(1+Math.max(0,pack.cells.h[b]-50)/50);
