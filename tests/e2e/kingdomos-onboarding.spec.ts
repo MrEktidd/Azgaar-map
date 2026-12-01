@@ -156,6 +156,28 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
     try{const candidates=Array.from(cells.i).filter(i=>cells.state[i]===id&&cells.h[i]>=20&&!cells.burg[i]&&!route.includes(i));const i=candidates.find(i=>cells.c[i].some(j=>route.includes(j)))??candidates[0];if(i===undefined)throw Error("No native settlement cell outside the route");const [x,y]=pack.cells.p[i],burg=fmg.Burgs.add(x,y);return {burg,calls,unchanged:before===JSON.stringify(pack.routes)};}finally{fmg.Routes.connect=original;}
   },state);
   expect(extra.calls).toBe(0);expect(extra.unchanged).toBe(true);
+  // Drag a burg using its rendered icon. Keep route topology, development and ownership intact.
+  const drag=await page.evaluate(id=>{
+    const f=(window as any).FMG,b=pack.burgs[pack.states[id].capital];f.Layers.draw("burgIcons","labels","routes");f.zoomTo(b.x,b.y,12,0);
+    const matrix=document.querySelector<SVGGElement>("#viewbox")!.getScreenCTM()!;
+    const point=(x:number,y:number)=>new DOMPoint(x,y).matrixTransform(matrix);
+    const center=point(b.x,b.y),polygon=f.Pack.getPolygon(b.cell) as [number,number][];
+    const choices=polygon.map(([x,y])=>[b.x+(x-b.x)*.65,b.y+(y-b.y)*.65] as [number,number]).filter(([x,y])=>f.Pack.findCell(x,y)===b.cell).sort((a,z)=>Math.hypot(z[0]-b.x,z[1]-b.y)-Math.hypot(a[0]-b.x,a[1]-b.y));
+    if(!choices.length)throw Error("No same-cell destination");
+    const dest=point(...choices[0]);
+    const icon=document.getElementById("burg"+b.i)!;if(!icon)throw Error("Capital icon unavailable");
+    const rect=icon.getBoundingClientRect();let hit:{x:number;y:number}|undefined;
+    for(let iy=1;iy<=9&&!hit;iy++)for(let ix=1;ix<=9;ix++){const x=rect.left+rect.width*ix/10,y=rect.top+rect.height*iy/10;if(document.elementFromPoint(x,y)?.closest("#burg"+b.i)){hit={x,y};break;}}
+    if(!hit)throw Error("Capital icon not clickable");
+    const [nx,ny]=pack.cells.p[pack.cells.c[b.cell][0]],outside=point(nx,ny);
+    return {id:b.i,cell:b.cell,owner:b.state,x:b.x,y:b.y,development:pack.cells.development[b.cell],pop:b.population,routes:pack.routes.length,from:hit,to:{x:hit.x+dest.x-center.x,y:hit.y+dest.y-center.y},outside:{x:outside.x,y:outside.y},newX:choices[0][0],newY:choices[0][1]};
+  },state);
+  await page.mouse.move(drag.from.x,drag.from.y);await page.mouse.down();await page.mouse.move(drag.to.x,drag.to.y,{steps:5});
+  await expect(page.locator("#empires-burg-drag")).toBeAttached();
+  await page.mouse.up();
+  await expect.poll(()=>page.evaluate(({id,x,y})=>Math.hypot(pack.burgs[id].x-x,pack.burgs[id].y-y),{id:drag.id,x:drag.newX,y:drag.newY})).toBeLessThan(.1);
+  expect(await page.evaluate(i=>{const b=pack.burgs[i];return {cell:b.cell,owner:b.state,development:pack.cells.development[b.cell],pop:b.population,routes:pack.routes.length,anchored:pack.routes.some(r=>r.points.some(p=>p[2]===b.cell&&Math.hypot(p[0]-b.x,p[1]-b.y)<.05))};},drag.id)).toEqual({cell:drag.cell,owner:drag.owner,development:drag.development,pop:drag.pop,routes:drag.routes,anchored:true});
+  await expect(page.locator(".ko-action-budget")).toHaveText("3 / 3 yearly actions remaining");
   await page.getByRole("button",{name:"Sync tasks"}).click();
   await page.getByRole("button",{name:"Advance turn"}).click();
   await expect(page.getByRole("button",{name:"Annual report"})).toBeEnabled();
@@ -169,7 +191,7 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   const download=await downloadPromise;
   const fs=await import("node:fs/promises");
   const saved=JSON.parse(await fs.readFile((await download.path())!,"utf8"));
-  saved.campaign.director.opportunity={state,title:"Development test",description:"Develop one cell",tasks:[{kind:"develop",min:0,max:1,done:0},{kind:"voyage",min:0,max:3,done:0,committed:0}]};
+  saved.campaign.director.opportunity={state,title:"Development test",description:"Develop one cell",tasks:[{kind:"develop",min:0,max:1,done:0},{kind:"voyage",min:0,max:3,done:0,committed:0},{kind:"expand",min:0,max:45,done:0,committed:0}]};
   // Model a cell acquired during this year: its development was not in the turn-start baseline.
   const newlyClaimed=await page.evaluate(id=>{
     const {cells}=pack;
@@ -304,6 +326,29 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await page.mouse.click(landing.x,landing.y);
   await expect.poll(()=>page.evaluate(i=>({owner:pack.cells.state[i],name:pack.burgs[pack.cells.burg[i]]?.name,routes:pack.routes.length}),coast.to)).toEqual({owner:state,name:"Waterhold",routes:coast.routes});
   await expect(page.locator(".ko-action-budget")).toHaveText("1 / 3 yearly actions remaining");
+  // Open the final move as a claim allowance; multiple one-cell strokes remain available at zero AP.
+  const claim=page.locator(".ko-claim-task button");
+  await expect(claim).toBeEnabled();
+  await claim.click();
+  await expect(page.locator(".ko-action-budget")).toHaveText("0 / 3 yearly actions remaining");
+  const allowance=page.locator(".ko-claim-allowance"),initial=Number((await allowance.textContent())!.split(" / ")[0]);
+  expect(initial).toBeGreaterThanOrEqual(5);expect(initial).toBeLessThanOrEqual(15);
+  await page.getByLabel("Brush size").selectOption("1");
+  const paint=async()=>{
+    const p=await page.evaluate(id=>{
+      const {cells}=pack;
+      for(const i of cells.i){if(cells.h[i]<20||cells.state[i]||!cells.c[i].some(j=>cells.state[j]===id))continue;
+        const [x,y]=cells.p[i];(window as any).FMG.zoomTo(x,y,6,0);
+        const p=new DOMPoint(x,y).matrixTransform(document.querySelector<SVGGElement>("#viewbox")!.getScreenCTM()!);
+        if(document.getElementById("map")?.contains(document.elementFromPoint(p.x,p.y)))return {i,x:p.x,y:p.y};
+      }throw Error("No clickable neutral frontier");
+    },state);
+    await page.mouse.click(p.x,p.y);await expect.poll(()=>page.evaluate(i=>pack.cells.state[i],p.i)).toBe(state);
+  };
+  await paint();await expect(allowance).toHaveText((initial-1)+" / "+initial+" claim cells remaining");
+  await page.getByRole("button",{name:"Cancel tool",exact:true}).click();await claim.click();
+  await paint();await expect(allowance).toHaveText((initial-2)+" / "+initial+" claim cells remaining");
+  await expect(page.locator(".ko-action-budget")).toHaveText("0 / 3 yearly actions remaining");
   await page.setViewportSize({width:390,height:844});
   await expect.poll(()=>page.evaluate(()=>{const h=document.querySelector(".ko-top")!.getBoundingClientRect(),map=document.getElementById("map")!.getBoundingClientRect(),side=document.querySelector(".ko-side")!.getBoundingClientRect(),native=document.getElementById("optionsContainer")!.getBoundingClientRect();return h.bottom<=map.top+1&&h.bottom<=side.top+1&&h.bottom<=native.top+1&&map.bottom<=innerHeight+1;})).toBe(true);
 });
