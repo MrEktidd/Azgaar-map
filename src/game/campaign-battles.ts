@@ -1,4 +1,5 @@
 // Campaign battles: the native simulation is the authority, playback is strictly read-only.
+import { DEFAULT_BATTLE_SETTINGS } from "@/data/battle-options";
 import { Battles, type BattleRegiment } from "@/model/political/battle/battle";
 import { BattleRules, SIDES } from "@/model/political/battle/battle-rules";
 import { Battlefields } from "@/model/political/battle/battlefield";
@@ -37,7 +38,7 @@ export function fightCampaignBattle(c:Campaign,attacker:State,defender:State,at?
   const seed=Math.floor(random(c)*2**31),g=pack.cells.g[cell];
   const climate=BattleWeather.getClimate(grid.cells.prec[g]??0,grid.cells.temp[g]??15,cell);
   const battle=Battles.create({type:"field",name:BattleRules.getName("field",place),place,x,y,cell,axis:Math.atan2(y-a[0].y,x-a[0].x),field:Battlefields.createMapField(x,y),units:options.map.military.units,populationScale:options.map.units.population.scale,attackers:a.map(r=>troops(r,x,y)),defenders:d.map(r=>troops(r,x,y)),seed,hour:BattleTime.getHour(seed),latitude:getLatitude(y,options.map.geography.coordinates,options.map.graph.height),...climate,
-    settings:{maxRounds:120,planTicks:120}});
+    settings:{...DEFAULT_BATTLE_SETTINGS,maxRounds:120,planTicks:120}});
   // Native end conditions include the bounded round limit; no separate random winner.
   while(!battle.result)Battles.tick(battle);
   const result=Battles.getResult(battle),winner=result.winner==="attackers"?attacker.i:result.winner==="defenders"?defender.i:null;

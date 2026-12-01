@@ -362,7 +362,6 @@ function nationHeading(state:State):HTMLElement{
   const name=elem("button","","ko-nation-heading");name.type="button";name.title="Highlight "+state.name;
   const color=elem("span","","ko-swatch");color.style.background=state.color??"#888";color.setAttribute("aria-hidden","true");
   name.append(color,document.createTextNode(state.name));
-  name.onpointerenter=()=>highlightNation(state.i);name.onpointerleave=clearNationHighlight;
   name.onfocus=()=>highlightNation(state.i);name.onblur=clearNationHighlight;
   name.onclick=()=>safe(()=>focus(state,true));return name;
 }

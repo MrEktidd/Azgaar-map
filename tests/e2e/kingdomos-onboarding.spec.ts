@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { waitForMap } from "./wait-for-map";
 
 test("guided frontier: capital, paint and settlement", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   page.on("dialog", dialog => dialog.accept());
   await page.goto((process.env.KINGDOMOS_PAGES?"/Azgaar-map/":"/Fantasy-Map-Generator/")+"?empires=1");
   await waitForMap(page);
@@ -201,6 +201,48 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await expect(page.getByRole("heading",{name:"Development test"})).toBeVisible({timeout:60000});
   await expect(page.getByRole("button",{name:/Develop cell/})).toBeDisabled();
   expect(await page.evaluate(i=>pack.cells.development[i],newlyClaimed)).toBe(expected[newlyClaimed]);
+  // Deterministic nearby combatants: use native model APIs, not a fabricated battle result.
+  const rival=await page.evaluate(id=>{
+    const fmg=(window as any).FMG, {cells}=pack;
+    const distance=new Map<number,number>(),queue:number[]=[];
+    for(const i of cells.i)if(cells.state[i]===id&&cells.h[i]>=20){distance.set(i,0);queue.push(i);}
+    for(let k=0;k<queue.length;k++){const i=queue[k],d=distance.get(i)!;if(d>=8)continue;for(const j of cells.c[i])if(cells.h[j]>=20&&!distance.has(j)){distance.set(j,d+1);queue.push(j);}}
+    let enemy=queue.map(i=>cells.state[i]).find(s=>s&&s!==id&&pack.states[s]&&!pack.states[s].removed);
+    if(!enemy){
+      const cell=queue.find(i=>distance.get(i)!>=2&&!cells.state[i]&&!cells.burg[i]&&cells.culture[i]>0);
+      if(cell===undefined)throw Error("No nearby land for rival fixture");
+      const [x,y]=cells.p[cell];enemy=fmg.States.add(x,y);
+    }
+    const unit=fmg.options.map.military.units.find((u:{type:string})=>u.type==="levies").name;
+    for(const nation of [id,enemy]){
+      const capital=pack.burgs[pack.states[nation].capital];
+      const reg=fmg.Military.add(nation,capital.x,capital.y);
+      fmg.Military.setUnits(nation,reg,{[unit]:30});
+    }
+    fmg.States.setRelation(id,enemy,"Rival");
+    return enemy!;
+  },state);
+  await page.getByRole("button",{name:"Sync tasks"}).click();
+  const rivalRow=page.locator('.ko-known-nation[data-state="'+rival+'"]');
+  await expect(rivalRow).toBeVisible();
+  await expect(rivalRow.locator(".ko-swatch")).toBeVisible();
+  await rivalRow.locator(".ko-nation-heading").hover();
+  await expect(page.locator("#empires-nation-highlight")).toHaveCount(1);
+  await expect(page.locator("#empires-nation-highlight")).toHaveAttribute("pointer-events","none");
+  await page.getByRole("button",{name:"Sync tasks"}).hover();
+  await expect(page.locator("#empires-nation-highlight")).toHaveCount(0);
+  const battleBefore=await page.evaluate(()=>pack.events.filter(e=>e.type==="battle").length);
+  await rivalRow.getByRole("button",{name:"Launch & watch"}).click();
+  await expect(page.locator("#battleLayout.watching")).toBeVisible({timeout:60000});
+  expect(await page.evaluate(()=>pack.events.filter(e=>e.type==="battle").length)).toBe(battleBefore+1);
+  const battleAfter=await page.evaluate(()=>JSON.stringify(pack.states.map(s=>s.military?.map(r=>({i:r.i,u:r.u,a:r.a})))));
+  await page.locator("#battleCancel").click();
+  await expect(page.locator("#battleLayout")).toHaveCount(0);
+  await page.getByRole("button",{name:"Watch battle",exact:true}).first().click();
+  await expect(page.locator("#battleLayout.watching")).toBeVisible({timeout:60000});
+  await page.locator("#battleCancel").click();
+  expect(await page.evaluate(()=>JSON.stringify(pack.states.map(s=>s.military?.map(r=>({i:r.i,u:r.u,a:r.a})))))).toBe(battleAfter);
+  expect(await page.evaluate(()=>pack.events.filter(e=>e.type==="battle").length)).toBe(battleBefore+1);
   await page.setViewportSize({width:390,height:844});
   await expect.poll(()=>page.evaluate(()=>{const h=document.querySelector(".ko-top")!.getBoundingClientRect(),map=document.getElementById("map")!.getBoundingClientRect(),side=document.querySelector(".ko-side")!.getBoundingClientRect(),native=document.getElementById("optionsContainer")!.getBoundingClientRect();return h.bottom<=map.top+1&&h.bottom<=side.top+1&&h.bottom<=native.top+1&&map.bottom<=innerHeight+1;})).toBe(true);
 });
