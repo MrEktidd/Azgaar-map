@@ -141,7 +141,7 @@ export function applyLosses(s:State,fraction:number):void{
 type Sites={frontier:number[];empty:number[];market:number[];develop:number[];rebels:number[];cede:number[]};
 const sites=():Sites=>({frontier:[],empty:[],market:[],develop:[],rebels:[],cede:[]});
 export type WorldNation={state:State;facts:Facts;sites:Sites};
-export function surveyWorld():WorldNation[]{
+export function surveyWorld(economicState?:number):WorldNation[]{
   const migration=Array.from(pack.cells.i).some(canFound);
   const byId=new Map(livingStates().map(s=>[s.i,{state:s,sites:sites()}]));
   for(const i of pack.cells.i){
@@ -167,7 +167,8 @@ export function surveyWorld():WorldNation[]{
     // At very low development food can be subsistence rather than recorded market output.
     const food=has("food")||(s.rural||0)>0;
     const building=has("construction");
-    return {state:s,sites:a,facts:{id:s.i,frontier:a.frontier.length,empty:(s.cells??0)>=Math.max(10,towns(s.i).length*8)?a.empty.length:0,land:s.cells??0,expansion:expansionSize(s),roads:stateTrails(s.i).length,trails:routePairs(s.i).length,migration,market:a.market.length,recruit:recruitmentOptions(s).length>0,develop:a.develop.length,rebels:a.rebels.length,cede:a.cede.length,prosperity:Accounts.ofState(s.i)?.prosperity??.4,stability:Stability.get(s.i)?.stability??.5,food,building,...(s.i===pack.states[s.i]?.i?{...(()=>{const e=economicSignals(s.i);return {foodImported:e.foodImported,lowNeeds:e.lowNeeds,importDependence:e.dependence,exportable:e.exportable};})()}: {})}};
+    const signals=s.i===economicState?economicSignals(s.i):undefined;
+    return {state:s,sites:a,facts:{id:s.i,frontier:a.frontier.length,empty:(s.cells??0)>=Math.max(10,towns(s.i).length*8)?a.empty.length:0,land:s.cells??0,expansion:expansionSize(s),roads:stateTrails(s.i).length,trails:routePairs(s.i).length,migration,market:a.market.length,recruit:recruitmentOptions(s).length>0,develop:a.develop.length,rebels:a.rebels.length,cede:a.cede.length,prosperity:Accounts.ofState(s.i)?.prosperity??.4,stability:Stability.get(s.i)?.stability??.5,food,building,...(signals?{foodImported:signals.foodImported,lowNeeds:signals.lowNeeds,importDependence:signals.dependence,exportable:signals.exportable}:{})}};
   });
 }
 export function rerunEconomy():void{Pack.markChanged();Markets.expand();Production.regenerate();Pack.markChanged();}

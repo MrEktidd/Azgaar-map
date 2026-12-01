@@ -93,7 +93,7 @@ function start(reset:boolean):void{
   redraw();status="Choose a capital and shape your starting world.";
 }
 function nextOpportunity():void{
-  const c=requireGame(),d=director(c),f=selectFeatured(c,surveyWorld().map(v=>v.facts));
+  const c=requireGame(),d=director(c),f=selectFeatured(c,surveyWorld(d.ruler??c.active).map(v=>v.facts));
   d.opportunity=f?(d.mode==="ruler"?rulerOpportunity(c,f,troopCount(pack.states[f.id])>0):createOpportunity(c,f)):null;c.active=f?.id??0;c.crisis=null;inspected=c.active;
   d.baseline=f?snapshot(f.id):undefined;d.legacyCredit=false;d.migrationFoundings=[];trailCells=[];
   d.regional=undefined;d.regionalResolved=false;d.raidUsed=false;d.diplomacyUsed=false;d.pacts=d.pacts?.filter(p=>p.until>c.turn);d.yearActions=[];

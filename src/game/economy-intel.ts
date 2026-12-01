@@ -2,7 +2,6 @@ import { Accounts } from "@/model/economy/accounts";
 import { Output } from "@/model/economy/output";
 import { Development } from "@/model/society/development-generator";
 import { getCellPopulation } from "@/model/units";
-import type { Good } from "@/types/economy";
 
 export function economicRows(id:number){
   const out=Accounts.getOutput(id),used=Accounts.getConsumption(id),trade=Accounts.getTrade(id);
