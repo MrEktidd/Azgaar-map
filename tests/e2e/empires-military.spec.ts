@@ -2,7 +2,7 @@ import { expect,test } from "@playwright/test";
 import { waitForMap } from "./wait-for-map";
 import fs from "node:fs/promises";
 test("strategic warfare: local engagements, persistent orders, occupation and peace",async({page})=>{
-  test.setTimeout(240_000);page.on("dialog",d=>d.accept());
+  test.setTimeout(180_000);page.setDefaultTimeout(15000);page.on("dialog",d=>d.accept());
   await page.goto((process.env.KINGDOMOS_PAGES?"/Azgaar-map/":"/Fantasy-Map-Generator/")+"?empires=1&seed=911449687");
   await waitForMap(page);
   await page.getByRole("button",{name:"Start fresh frontier"}).click();
@@ -35,7 +35,7 @@ test("strategic warfare: local engagements, persistent orders, occupation and pe
     return {player,enemy,home,front,capital,remote,army,defender,reserve,unit};
   });
   await page.getByRole("button",{name:"Inspect / pan",exact:true}).click();
-  await page.getByLabel("Nation",{exact:true}).selectOption(String(fixture.player));
+  await page.locator(".ko-info select").first().selectOption(String(fixture.player),{timeout:10000});
   await page.getByRole("button",{name:"Skip remaining setup"}).click();
   await page.getByRole("button",{name:"Military",exact:true}).click();
   const panel=page.locator(".ko-military");await expect(panel.getByRole("heading",{name:"Westmarch · Military"})).toBeVisible();
