@@ -84,7 +84,7 @@ export function reconcileProgress(task:HistoricalTask,measured:number):void {
 }
 
 // Ruler campaigns retain the opportunity system, but never rotate control away from the player.
-export function rulerActions(f:Facts):HistoricalTask[]{
+export function rulerActions(_f:Facts):HistoricalTask[]{
   const kinds:TaskKind[]=["expand","settle","develop","recruit","market","trail","road","voyage"];
   return kinds.map(kind=>task(kind,0,kind==="expand"?45:3));
 }
