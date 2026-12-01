@@ -60,7 +60,7 @@ export function advanceArmies(c:Campaign,log:WarLog):void{
       const target=regiment(o.targetState,o.targetRegiment),at=target&&cellAt(target);
       if(at===undefined){m.orders=m.orders.filter(x=>x!==o);continue;}destination=at;
     }
-    const p=route(c,r,destination,o.targetState);if(!p){m.orders=m.orders.filter(x=>x!==o);log(r.name+" could not continue its march.",[o.state]);continue;}
+    const p=route(c,r,destination,o.targetState,o.withdrawFrom);if(!p){m.orders=m.orders.filter(x=>x!==o);log(r.name+" could not continue its march.",[o.state]);continue;}
     o.path=p.cells;o.destination=destination;let remaining=budget(c,r),arrived=p.cells.length===1;
     for(let k=1;k<p.cells.length;k++){
       const from=p.cells[k-1],to=p.cells[k],fullCost=edgeCost(from,to);

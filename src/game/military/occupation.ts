@@ -3,7 +3,7 @@ import { Events } from "@/model/story/events";
 import { nation,type Campaign } from "../rules";
 import { pactActive } from "../diplomacy";
 import { military,reconcileMilitary,secureOccupations } from "./state";
-import { hostile,land } from "./campaign-pathfinding";
+import { hostile,land,cellAt,baseAt,route } from "./campaign-pathfinding";
 import { peaceCost,warScore } from "./military-rules";
 export function occupy(c:Campaign,state:number,cell:number):boolean{
   const owner=pack.cells.state[cell];if(!land(cell)||!hostile(c,state,owner))return false;
@@ -48,5 +48,11 @@ export function concludePeace(c:Campaign,state:number,enemy:number,annex:boolean
   (c.director??= {mode:"ruler",last:0,seen:{},opportunity:null,completed:0}).pacts??=[];
   c.director.pacts.push({a:state,b:enemy,until:c.turn+3});
   reconcileMilitary(c);
+  // Retreat along legal land routes under the truce; never teleport a regiment on peace.
+  for(const [side,other] of [[state,enemy],[enemy,state]])for(const r of pack.states[side].military??[]){
+    const at=cellAt(r),base=baseAt(r);if(r.n||!r.a||at===undefined||pack.cells.state[at]!==other)continue;
+    const candidates=[...(base!==undefined&&pack.cells.state[base]===side?[base]:[]),...pack.burgs.filter(b=>b?.i&&!b.removed&&b.state===side).map(b=>b.cell)];
+    for(const target of [...new Set(candidates)]){const p=route(c,r,target,undefined,other);if(!p)continue;const m=military(c);m.orders=m.orders.filter(o=>o.state!==side||o.regiment!==r.i);m.orders.push({state:side,regiment:r.i,kind:"return",destination:target,issuedTurn:c.turn,withdrawFrom:other,path:p.cells});break;}
+  }
   return pack.states[state].name+" made peace with "+pack.states[enemy].name+(cells.length?", annexing "+cells.length+" cells":"")+(gold?", receiving "+gold+" G":"")+".";
 }

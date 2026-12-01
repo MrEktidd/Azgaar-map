@@ -157,7 +157,7 @@ function worldPeople():number{
   return (Array.from(pack.cells.pop).reduce((sum,p)=>sum+p,0)+pack.burgs.filter(b=>b?.i&&!b.removed).reduce((sum,b)=>sum+(b.population??0)*urbanization.rate,0))*scale;
 }
 function advance():void{
-  const c=requireGame(),d=director(c),wasMilitary=sideTab==="military";
+  const c=requireGame(),d=director(c),wasMilitary=sideTab==="military",previousBattles=new Set((d.battles??[]).map(b=>b.event));
   if(inSetup())throw Error("Finish world setup first");
   // Do not regenerate geography, states, settlements or military. Use the edited pack as truth.
   Pack.markChanged();States.collectStatistics();States.findNeighbors();
@@ -187,6 +187,7 @@ function advance():void{
   d.newborns=[...new Set([...(d.newborns??[]),...livingStates().filter(s=>!previousNations.has(s.i)).map(s=>s.i)])].filter(id=>pack.states[id]?.i&&!pack.states[id].removed);
   advanceClock(c);options.map.lore.calendar.year=c.year;
   nextOpportunity();militaryPanel.cancel();if(wasMilitary)sideTab="military";redraw();status=d.mode==="ruler"&&!current()?"Your kingdom has fallen. Choose another nation in the Nation tab to continue.":"One year passed. Nearby developments are in the History panel.";
+  if(wasMilitary)militaryPanel.watchAfterAdvance(c,previousBattles);
 }
 function chooseTool(next:Tool):void{
   if(!allowed(next))throw Error("No yearly actions remain or this action is unavailable.");

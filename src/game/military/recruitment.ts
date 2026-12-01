@@ -35,7 +35,7 @@ export function quoteRecruitment(s:State,counts:Record<string,number>,cell?:numb
     for(const id of unit.goods??[])affected.add(id);
     if(unit.goods?.length&&!unit.goods.some(id=>(consumed[id]??0)>0))reason="No recorded equipment for "+name;
   }
-  const equipped=Military.getEquipped(s.i,existing);
+  const equipped=affected.size?Military.getEquipped(s.i,existing):{};
   for(const u of options.map.military.units)if((existing[u.name]??0)>0&&u.goods?.some(id=>affected.has(id))&&(equipped[u.name]??0)<.999999)reason="Shared equipment capacity exceeded ("+u.name+")";
   const available=Math.min(manpower(s),cell===undefined?Infinity:localManpower(s,cell));
   if(people>available)reason="Not enough available manpower";

@@ -9,9 +9,9 @@ export const baseAt=(r:Regiment)=>Pack.findCell(r.bx,r.by);
 export const isLiving=(id:number)=>!!pack.states[id]?.i&&!pack.states[id].removed;
 export const land=(i:number)=>i>=0&&i<pack.cells.i.length&&pack.cells.h[i]>=20;
 export const hostile=(c:Campaign,a:number,b:number)=>a!==b&&isLiving(a)&&isLiving(b)&&pack.states[a].diplomacy?.[b]==="Enemy"&&!pactActive(c,a,b);
-export function access(c:Campaign,id:number,i:number,enemy?:number):boolean{
+export function access(c:Campaign,id:number,i:number,enemy?:number,withdrawFrom?:number):boolean{
   if(!land(i))return false;
-  const owner=pack.cells.state[i];return !owner||owner===id||owner===enemy&&hostile(c,id,owner)||pack.states[id]?.diplomacy?.[owner]==="Ally"&&isLiving(owner);
+  const owner=pack.cells.state[i];return !owner||owner===id||owner===withdrawFrom&&pactActive(c,id,owner)||owner===enemy&&hostile(c,id,owner)||pack.states[id]?.diplomacy?.[owner]==="Ally"&&isLiving(owner);
 }
 export function edgeCost(a:number,b:number):number{
   const [x,y]=pack.cells.p[a],[u,v]=pack.cells.p[b],km=Math.hypot(x-u,y-v)*options.map.units.distance.scale*(getKmInDistanceUnit()||1);
@@ -21,8 +21,8 @@ export function edgeCost(a:number,b:number):number{
   const river=pack.cells.r[a]!==pack.cells.r[b]&&pack.cells.r[b]&&!road?1.35:1;
   return Math.max(.01,km*(road?Math.max(.75,terrain*.45):terrain)*river);
 }
-export function route(c:Campaign,r:Regiment,to:number,enemy?:number){
-  const from=cellAt(r);return from===undefined||r.n?null:cheapestPath(from,to,i=>pack.cells.c[i],i=>access(c,r.state,i,enemy),edgeCost);
+export function route(c:Campaign,r:Regiment,to:number,enemy?:number,withdrawFrom?:number){
+  const from=cellAt(r);return from===undefined||r.n?null:cheapestPath(from,to,i=>pack.cells.c[i],i=>access(c,r.state,i,enemy,withdrawFrom),edgeCost);
 }
 export function speed(r:Regiment):number{
   const speeds=options.map.military.units.filter(u=>u.type!=="naval"&&u.type!=="aviation"&&Military.getTroops(r.u[u.name])>0).map(u=>u.speed);

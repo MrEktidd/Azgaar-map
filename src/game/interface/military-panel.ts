@@ -1,4 +1,4 @@
-import { Military,type Regiment } from "@/model/political/military-generator";
+import { Military } from "@/model/political/military-generator";
 import { RegimentEditor } from "@/controllers/political/military/regiment-editor";
 import { zoomTo } from "@/ui/map/zoom";
 import { Layers } from "@/renderers/layers";
@@ -34,6 +34,7 @@ export class MilitaryPanel {
   private burg=0;
   private reinforce=-1;
   private showOccupation=true;
+  private watchOnAdvance=false;
   private openRecruit=false;
   private reparations=0;
   reset(){this.state=0;this.selected.clear();this.cancel();this.counts={};this.burg=0;this.reinforce=-1;this.openRecruit=false;this.enemy=0;}
@@ -41,6 +42,8 @@ export class MilitaryPanel {
   selectEnemy(id:number){this.enemy=id;this.cancel();}
   private sync(s:State){if(this.state!==s.i){const enemy=this.enemy;this.reset();this.state=s.i;this.enemy=enemy;}for(const id of this.selected)if(!regiment(s.i,id))this.selected.delete(id);}
   get choosing(){return this.draft!==null;}
+  watchAfterAdvance(c:Campaign,previous:Set<number>){if(!this.watchOnAdvance)return;const latest=c.director?.battles?.find(b=>(b.attacker===c.active||b.defender===c.active)&&!previous.has(b.event));if(latest&&Events.get(latest.event)?.type==="battle")BattleScreen.watch(latest.event);}
+
   mapClick(c:Campaign,s:State,cell:number,target:Element|null):boolean{
     this.sync(s);
     const node=target?.closest<SVGElement>("#military [data-state][data-id]");
@@ -75,6 +78,7 @@ export class MilitaryPanel {
     const stats=el("div","","ko-econ-stats");for(const [k,v] of [["Land units",fmt(regiments.reduce((sum,r)=>sum+Military.getTroops(r.a),0))],["Military personnel",fmt((s.military??[]).reduce((sum,r)=>sum+crewCount(r),0))],["Available manpower",fmt(manpower(s))],["Native upkeep",fmt(Military.getUpkeep(s.i)*100)+"%"]]){const box=el("div");box.append(el("small",k),el("strong",v));stats.append(box);}p.append(stats);
     line(p,n.ap+" / 3 yearly moves · "+fmt(n.gold)+" G");
     const toggle=el("label","Show occupied territory"),check=el("input");check.type="checkbox";check.checked=this.showOccupation;check.onchange=()=>{this.showOccupation=check.checked;this.overlays(c,true);};toggle.append(check);p.append(toggle);
+    const watching=el("label","Watch new battle after advancing"),watch=el("input");watch.type="checkbox";watch.checked=this.watchOnAdvance;watch.onchange=()=>{this.watchOnAdvance=watch.checked;};watching.append(watch);p.append(watching);
     button(p,this.openRecruit?"Close recruitment":"Raise new regiment",()=>cb.run(()=>{this.openRecruit=!this.openRecruit;this.reinforce=-1;this.counts={};}),false);
     if(this.openRecruit)this.renderRecruit(p,c,s,cb);
     p.append(el("h3","Regiments"));
@@ -119,7 +123,7 @@ export class MilitaryPanel {
       const enemy=this.enemy,relation=s.diplomacy?.[enemy]??"Neutral";
       line(p,relation+(pactActive(c,s.i,enemy)?" · Non-aggression pact":""));
       if(!hostile(c,s.i,enemy)){
-        button(p,"Declare war",()=>cb.run(()=>{if(!window.confirm("Declare war on "+opponent.name+"?"))return;declareWar(c,s.i,enemy);setGoal(c,s.i,enemy,"tribute",[]);cb.changed(s.name+" declared war on "+opponent.name+".",[s.i,enemy]);}),!["Rival","Suspicion"].includes(relation)||pactActive(c,s.i,enemy));
+        button(p,"Declare war",()=>cb.run(()=>{if(!window.confirm("Declare war on "+opponent.name+"?"))return;if(c.director?.diplomacyUsed)throw Error("Diplomacy already used this year.");declareWar(c,s.i,enemy);if(c.director)c.director.diplomacyUsed=true;setGoal(c,s.i,enemy,"tribute",[]);cb.changed(s.name+" declared war on "+opponent.name+".",[s.i,enemy]);}),!["Rival","Suspicion"].includes(relation)||pactActive(c,s.i,enemy)||!!c.director?.diplomacyUsed);
       }else{
         const info=peaceInfo(c,s.i,enemy),goal=m.goals.find(g=>g.state===s.i&&g.enemy===enemy);
         line(p,"War score: "+(info.score>=0?"+":"")+info.score+" · "+info.wins+" wins / "+info.losses+" losses");
