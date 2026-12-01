@@ -174,7 +174,7 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
     const enemies=neighbors.filter(t=>s.diplomacy?.[t.i]==="Enemy"&&!pactActive(c,s.i,t.i));
     const other=pick(c,neighbors);
     try{
-      if(enemies.length&&roll<.45&&militaryAI(c,s.i,log))continue;
+      if(enemies.length&&roll<.70&&militaryAI(c,s.i,log))continue;
       if(other&&roll<.22&&!pactActive(c,s.i,other.i)){
         const relation=s.diplomacy?.[other.i];
         const next=relation==="Enemy"?"Enemy":relation==="Ally"?"Friendly":relation==="Rival"?"Enemy":relation==="Friendly"?"Ally":f.stability<.45?"Rival":"Friendly";

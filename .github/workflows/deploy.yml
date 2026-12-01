@@ -41,11 +41,11 @@ jobs:
       - name: Build
         run: npm run build
       - name: Verify campaign rules
-        run: npx vitest run src/game/rules.test.ts src/game/director.test.ts src/game/interface/site-position.test.ts src/game/development-rules.test.ts src/game/regional-rules.test.ts src/ui/dialog/dialog.test.ts
+        run: npx vitest run src/game/rules.test.ts src/game/director.test.ts src/game/interface/site-position.test.ts src/game/development-rules.test.ts src/game/regional-rules.test.ts src/game/military/military-rules.test.ts src/ui/dialog/dialog.test.ts
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Verify onboarding and native edits
-        run: SKIP_BUILD=1 npx playwright test tests/e2e/kingdomos-onboarding.spec.ts
+        run: SKIP_BUILD=1 npx playwright test tests/e2e/kingdomos-onboarding.spec.ts tests/e2e/empires-military.spec.ts
       - name: Save browser diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4

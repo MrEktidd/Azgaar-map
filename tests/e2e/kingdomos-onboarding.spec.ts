@@ -269,18 +269,6 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await expect(page.locator(".ko-economy")).toContainText("Resource balance");
   await expect(page.locator(".ko-economy")).toContainText("actual consumption");
   await page.getByRole("button",{name:"History",exact:true}).click();
-  const battleBefore=await page.evaluate(()=>pack.events.filter(e=>e.type==="battle").length);
-  await rivalRow.getByRole("button",{name:"Launch & watch"}).click();
-  await expect(page.locator("#battleLayout.watching")).toBeVisible({timeout:60000});
-  expect(await page.evaluate(()=>pack.events.filter(e=>e.type==="battle").length)).toBe(battleBefore+1);
-  const battleAfter=await page.evaluate(()=>JSON.stringify(pack.states.map(s=>s.military?.map(r=>({i:r.i,u:r.u,a:r.a})))));
-  await page.locator("#battleCancel").click();
-  await expect(page.locator("#battleLayout")).toHaveCount(0);
-  await page.getByRole("button",{name:"Watch battle",exact:true}).first().click();
-  await expect(page.locator("#battleLayout.watching")).toBeVisible({timeout:60000});
-  await page.locator("#battleCancel").click();
-  expect(await page.evaluate(()=>JSON.stringify(pack.states.map(s=>s.military?.map(r=>({i:r.i,u:r.u,a:r.a})))))).toBe(battleAfter);
-  expect(await page.evaluate(()=>pack.events.filter(e=>e.type==="battle").length)).toBe(battleBefore+1);
   // Build a native coastal fixture with a boat stocked at its own market.
   // Find a neutral shore connected by a short chain of water cells, independent of map seed.
   const coast=await page.evaluate(id=>{

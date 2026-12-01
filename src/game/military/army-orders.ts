@@ -42,7 +42,7 @@ export function queueOffensive(c:Campaign,state:number,enemy:number,log:WarLog):
   const r=armies.sort((a,b)=>Military.getRegimentPower(b)-Military.getRegimentPower(a))[0],from=cellAt(r);
   if(from===undefined)return false;
   const [x,y]=pack.cells.p[from];targets.sort((a,b)=>Math.hypot(pack.cells.p[a][0]-x,pack.cells.p[a][1]-y)-Math.hypot(pack.cells.p[b][0]-x,pack.cells.p[b][1]-y));
-  // Rival declarations only occur if an adjacent target exists.
+  // The only caller that may initiate a war here is a legacy saved raid.
   if(!hostile(c,state,enemy))declareWar(c,state,enemy);
   for(const target of targets.slice(0,8)){if(!route(c,r,target,enemy))continue;issueOrder(c,state,[r.i],"occupy",target,enemy);log(s.name+" ordered "+r.name+" toward "+t.name+"'s frontier.",[state,enemy]);return true;}
   return false;
@@ -63,15 +63,18 @@ export function advanceArmies(c:Campaign,log:WarLog):void{
     const p=route(c,r,destination,o.targetState);if(!p){m.orders=m.orders.filter(x=>x!==o);log(r.name+" could not continue its march.",[o.state]);continue;}
     o.path=p.cells;o.destination=destination;let remaining=budget(c,r),arrived=p.cells.length===1;
     for(let k=1;k<p.cells.length;k++){
-      const from=p.cells[k-1],to=p.cells[k],cost=edgeCost(from,to);
-      if(cost>remaining)break;
-      const owner=pack.cells.state[to],enemy=hostile(c,o.state,owner)?owner:enemiesAt(c,o.state,to)[0];
+      const from=p.cells[k-1],to=p.cells[k],fullCost=edgeCost(from,to);
+      const previous=o.edgeProgress?.from===from&&o.edgeProgress.to===to?Math.min(fullCost,o.edgeProgress.spent):0,cost=fullCost-previous;
+      if(cost>remaining){o.edgeProgress={from,to,spent:previous+remaining};break;}
+      const owner=pack.cells.state[to],occupation=m.occupations.find(x=>x.cell===to&&hostile(c,o.state,x.occupier)),enemy=hostile(c,o.state,owner)?owner:occupation?.occupier??enemiesAt(c,o.state,to)[0];
       if(enemy&&!engage(c,r,enemy,to,log))break;
       if(!regiment(o.state,o.regiment))break;
-      Military.move(o.state,o.regiment,...pack.cells.p[to]);remaining-=cost;arrived=k===p.cells.length-1;
+      Military.move(o.state,o.regiment,...pack.cells.p[to]);o.edgeProgress=undefined;remaining-=cost;arrived=k===p.cells.length-1;
+      if(occupation&&owner===o.state){m.occupations=m.occupations.filter(x=>x!==occupation);log(r.name+" liberated "+(pack.burgs[pack.cells.burg[to]]?.name??"cell "+to)+".",[o.state,occupation.occupier]);}
       // Interception ends this regiment's movement for the season.
       if(m.engaged[key]===c.turn)break;
     }
+    const current=cellAt(r);if(current!==undefined){const i=p.cells.indexOf(current);if(i>=0)o.path=p.cells.slice(i);}
     if(arrived){
       if(p.cells.length===1&&o.targetState&&hostile(c,o.state,o.targetState)&&!engage(c,r,o.targetState,destination,log))continue;
       if(o.kind==="occupy"&&o.targetState&&!m.occupations.some(x=>x.cell===destination&&x.occupier===o.state)&&occupy(c,o.state,destination))log(r.name+" occupied "+(pack.burgs[pack.cells.burg[destination]]?.name??"cell "+destination)+".",[o.state,o.targetState]);
