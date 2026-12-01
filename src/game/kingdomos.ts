@@ -194,6 +194,7 @@ function chooseTool(next:Tool):void{
 function setupCanSettle(s:State):boolean{
   return (s.cells??0)>=10&&pack.cells.i.some(i=>settlementSite(s.i,i));
 }
+function hasConstruction(s:State):boolean{const out=Accounts.getOutput(s.i),used=Accounts.getConsumption(s.i);return options.map.goods.some(g=>(g.demandCoverage?.construction??0)>0&&((out[g.i]||0)>0||(used[g.i]||0)>0));}
 function previewCells(i:number):number[]{
   if(i<0||!campaign||!isLand(i)||!allowed(tool))return [];
   const s=current(),t=taskFor(tool);
@@ -203,8 +204,8 @@ function previewCells(i:number):number[]{
   if(tool==="paint")return claimPreview(s,i,Math.min(brush,t?t.max-t.done:brush,free()?brush:expansionSize(s)));
   if(tool==="settle")return owned&&settlementSite(s.i,i)&&(s.cells??0)>=Math.max(10,towns(s.i).length*8)?[i]:[];
   if(tool==="trail")return trailCells.length?pathBetween(trailCells.at(-1)!,i,j=>pack.cells.c[j],j=>isLand(j)&&landOwner(j)===s.i&&(j===trailCells.at(-1)||!trailCells.includes(j))):owned&&b?.i?[i]:[];
-  if(tool==="road")return owned&&roadAt(s.i,i)?[i]:[];
-  if(tool==="market")return owned&&b?.i&&!isMarket(b.i)?[i]:[];
+  if(tool==="road")return owned&&roadAt(s.i,i)&&(free()||hasConstruction(s)&&nation(campaign,s.i).gold>=40)?[i]:[];
+  if(tool==="market")return owned&&b?.i&&!isMarket(b.i)&&(free()||hasConstruction(s))?[i]:[];
   if(tool==="develop")return owned&&Development.isPeopled(i)&&Development.ofCell(i)<100?[i]:[];
   if(tool==="recruit")return owned&&b?.i&&(regiment<0||s.military?.some(r=>r.i===regiment&&r.cell===i&&!r.n))&&Number.isInteger(count)&&count>0&&count<=(affordableRecruitment(campaign,s).find(u=>u.name===unit)?.count??0)?[i]:[];
   if(tool==="voyage")return nation(campaign,s.i).gold>=voyageCost()&&voyageSite(s,pack.burgs[voyageOrigin],i)!==undefined?[i]:[];
@@ -354,10 +355,13 @@ function toolControls(p:HTMLElement):void{
 }
 function renderTask(parent:HTMLElement,t:HistoricalTask):void{
   const row=elem("div","","ko-task"),tTool=tools[t.kind],done=t.done>=t.max;
-  const action=button(row,glyph[tTool]+"  "+labels[tTool],()=>chooseTool(tTool),done||!allowed(tTool));
+  const s=current(),c=requireGame();
+  const blocked=!s?"No controlled kingdom":t.kind==="recruit"&&!affordableRecruitment(c,s).length?"No affordable equipped recruits":t.kind==="voyage"&&!voyageSources(s).length?"Requires boatbuilding technology (level "+(boatGood()?.development??"—")+") and local boats or recipe inputs":t.kind==="voyage"&&nation(c,s.i).gold<voyageCost()?"Requires "+voyageCost()+" G":(t.kind==="market"||t.kind==="road")&&!hasConstruction(s)?"Requires construction goods":t.kind==="road"&&nation(c,s.i).gold<40?"Requires 40 G":"";
+  const action=button(row,glyph[tTool]+"  "+labels[tTool],()=>chooseTool(tTool),done||!allowed(tTool)||!!blocked);
   action.classList.add("ko-task-action");if(tool===tTool)action.classList.add("ko-active");
   const detail=elem("div","","ko-task-detail");
   detail.append(elem("small",t.done+" / "+t.max+" "+(t.kind==="expand"||t.kind==="cede"?"cells":"actions")+" · "+(t.done>=t.max?"Complete":t.min>t.done?"Resolves automatically if ignored":"Optional")));
+  if(blocked&&!done)detail.append(elem("small",blocked));
   const bar=elem("div","","ko-progress"),fill=elem("div");fill.style.width=(t.max?100*t.done/t.max:100)+"%";bar.append(fill);detail.append(bar);row.append(detail);parent.append(row);
 }
 function renderIntel(p:HTMLElement,s:State):void{

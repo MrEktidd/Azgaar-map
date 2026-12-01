@@ -169,7 +169,7 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   const download=await downloadPromise;
   const fs=await import("node:fs/promises");
   const saved=JSON.parse(await fs.readFile((await download.path())!,"utf8"));
-  saved.campaign.director.opportunity={state,title:"Development test",description:"Develop one cell",tasks:[{kind:"develop",min:0,max:1,done:0}]};
+  saved.campaign.director.opportunity={state,title:"Development test",description:"Develop one cell",tasks:[{kind:"develop",min:0,max:1,done:0},{kind:"voyage",min:0,max:3,done:0,committed:0}]};
   // Model a cell acquired during this year: its development was not in the turn-start baseline.
   const newlyClaimed=await page.evaluate(id=>{
     const {cells}=pack;
@@ -247,6 +247,15 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
     fmg.States.setRelation(id,enemy,"Rival");
     return enemy!;
   },state);
+  const stacked=await page.evaluate(id=>{
+    const fmg=(window as any).FMG,capital=pack.burgs[pack.states[id].capital],unit=fmg.options.map.military.units.find((u:{type:string})=>u.type==="levies").name;
+    const ids=[fmg.Military.add(id,capital.x,capital.y),fmg.Military.add(id,capital.x,capital.y)];
+    fmg.Military.setUnits(id,ids[0],{[unit]:80});fmg.Military.setUnits(id,ids[1],{[unit]:65});
+    fmg.Layers.show("military");fmg.Layers.draw("military");
+    return ids.map(i=>{const el=document.getElementById("regiment"+id+"-"+i)!;return {slot:el.dataset.stack,text:el.querySelector(".regimentTotal")?.textContent,y:el.getBoundingClientRect().y};});
+  },rival);
+  expect(stacked.map((r:{text:string})=>r.text)).toEqual(["80","65"]);
+  expect(stacked[0].slot).not.toBe(stacked[1].slot);expect(stacked[1].y).toBeGreaterThan(stacked[0].y);
   await page.getByRole("button",{name:"Sync tasks"}).click();
   const rivalRow=page.locator('.ko-known-nation[data-state="'+rival+'"]');
   await expect(rivalRow).toBeVisible();
@@ -272,6 +281,41 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await page.locator("#battleCancel").click();
   expect(await page.evaluate(()=>JSON.stringify(pack.states.map(s=>s.military?.map(r=>({i:r.i,u:r.u,a:r.a})))))).toBe(battleAfter);
   expect(await page.evaluate(()=>pack.events.filter(e=>e.type==="battle").length)).toBe(battleBefore+1);
+  // Build a native coastal fixture with a boat stocked at its own market.
+  // Find a neutral shore connected by a short chain of water cells, independent of map seed.
+  const coast=await page.evaluate(id=>{
+    const fmg=(window as any).FMG,{cells}=pack;
+    const eligible=(i:number)=>cells.h[i]>=20&&!cells.state[i]&&!cells.burg[i]&&cells.culture[i]>0&&(cells.pop[i]>0||cells.s[i]>0||cells.good[i]>0)&&!cells.c[i].some(j=>cells.burg[j]);
+    const boat=fmg.options.map.goods.find((g:{name:string})=>g.name==="Boats");
+    let from=-1,to=-1;
+    for(const i of cells.i){
+      if(!eligible(i)||!cells.c[i].some(j=>cells.h[j]<20))continue;
+      const adjacent=new Set(cells.c[i]),queue=cells.c[i].filter(j=>cells.h[j]<20),dist=new Map(queue.map(j=>[j,1]));
+      for(let k=0;k<queue.length&&to<0;k++){
+        const w=queue[k],d=dist.get(w)!;
+        for(const j of cells.c[w]){
+          if(j!==i&&!adjacent.has(j)&&eligible(j)){from=i;to=j;break;}
+          if(d<6&&cells.h[j]<20&&!dist.has(j)){dist.set(j,d+1);queue.push(j);}
+        }
+      }
+      if(to>=0)break;
+    }
+    if(from<0||to<0)throw Error("No short neutral coastal expedition fixture");
+    fmg.States.setCells(id,[from]);const [x,y]=cells.p[from],burg=fmg.Burgs.add(x,y);
+    fmg.Development.setCells(Math.max(15,boat.development??0),[from]);const market=fmg.Markets.addMarket(burg);
+    market.goods[boat.i]={stock:1,price:boat.value};
+    return {from,to,burg,routes:pack.routes.length};
+  },state);
+  await page.getByRole("button",{name:"Sync tasks"}).click();
+  await page.getByRole("button",{name:/Coastal expedition/}).click();
+  await page.getByLabel("Departure settlement").selectOption(String(coast.burg));
+  await page.getByRole("textbox",{name:"Settlement name"}).fill("Waterhold");
+  const landing=await page.evaluate(i=>{const [x,y]=pack.cells.p[i];(window as any).FMG.zoomTo(x,y,6,0);const p=new DOMPoint(x,y).matrixTransform(document.querySelector<SVGGElement>("#viewbox")!.getScreenCTM()!);return{x:p.x,y:p.y};},coast.to);
+  await page.mouse.move(landing.x,landing.y);await expect(siteCard).toContainText("COASTAL EXPEDITION");
+  await expect(siteCard).toHaveAttribute("data-valid","true");
+  await page.mouse.click(landing.x,landing.y);
+  await expect.poll(()=>page.evaluate(i=>({owner:pack.cells.state[i],name:pack.burgs[pack.cells.burg[i]]?.name,routes:pack.routes.length}),coast.to)).toEqual({owner:state,name:"Waterhold",routes:coast.routes});
+  await expect(page.locator(".ko-action-budget")).toHaveText("1 / 3 yearly actions remaining");
   await page.setViewportSize({width:390,height:844});
   await expect.poll(()=>page.evaluate(()=>{const h=document.querySelector(".ko-top")!.getBoundingClientRect(),map=document.getElementById("map")!.getBoundingClientRect(),side=document.querySelector(".ko-side")!.getBoundingClientRect(),native=document.getElementById("optionsContainer")!.getBoundingClientRect();return h.bottom<=map.top+1&&h.bottom<=side.top+1&&h.bottom<=native.top+1&&map.bottom<=innerHeight+1;})).toBe(true);
 });
