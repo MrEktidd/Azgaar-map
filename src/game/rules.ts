@@ -15,7 +15,8 @@ export type AnnualReport = { year:number; featured:string; entries:string[]; sta
 export type LocalIncident = { kind: "raid" | "rebellion"; actor: number; target: number; burg?: number; resolved?: string };
 export type CampaignBattleRecord = { event:number; year:number; attacker:number; defender:number; message:string };
 export type DirectorState = { flexibleActions?: boolean; diplomacyUsed?: boolean; pacts?: {a:number;b:number;until:number}[]; battles?: CampaignBattleRecord[]; incident?: LocalIncident; localNews?: string[]; yearActions?: string[]; raidUsed?: boolean; migrationFoundings?: number[]; newborns?: number[]; baseline?: TurnBaseline; report?: AnnualReport; regional?: number; regionalResolved?: boolean; legacyCredit?: boolean; mode: "director" | "ruler"; ruler?: number; last: number; seen: Record<number, number>; opportunity: Opportunity | null; objective?: "chronicle"; completed: number };
-export type Campaign = { director?: DirectorState; version: 1; phase?: "setup" | "play"; year: number; turn: number; rng: number; active: number; nations: Record<number, Nation>; hand: Card[]; crisis: Crisis | null; log: string[] };
+import type { MilitaryCampaign } from "./military/types";
+export type Campaign = { military?: MilitaryCampaign; director?: DirectorState; version: 1; phase?: "setup" | "play"; year: number; turn: number; rng: number; active: number; nations: Record<number, Nation>; hand: Card[]; crisis: Crisis | null; log: string[] };
 export function random(c: Campaign): number {
   let n = c.rng >>> 0 || 1;
   n ^= n << 13; n ^= n >>> 17; n ^= n << 5;
