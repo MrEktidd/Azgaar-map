@@ -254,7 +254,7 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
     fmg.Layers.show("military");fmg.Layers.draw("military");
     return ids.map(i=>{const el=document.getElementById("regiment"+id+"-"+i)!;return {slot:el.dataset.stack,text:el.querySelector(".regimentTotal")?.textContent,y:el.getBoundingClientRect().y};});
   },rival);
-  expect(stacked.map((r:{text:string})=>r.text)).toEqual(["80","65"]);
+  expect(stacked.map(r=>r.text)).toEqual(["80","65"]);
   expect(stacked[0].slot).not.toBe(stacked[1].slot);expect(stacked[1].y).toBeGreaterThan(stacked[0].y);
   await page.getByRole("button",{name:"Sync tasks"}).click();
   const rivalRow=page.locator('.ko-known-nation[data-state="'+rival+'"]');
