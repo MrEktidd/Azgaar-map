@@ -59,8 +59,11 @@ test("strategic warfare: local engagements, persistent orders, occupation and pe
   const saved=JSON.parse(await fs.readFile((await (await dl).path())!,"utf8"));
   expect(saved.campaign.military.orders).toEqual(expect.arrayContaining([expect.objectContaining({state:fixture.player,regiment:fixture.army,kind:"occupy",destination:fixture.front})]));
   expect(saved.campaign.nations[fixture.player].ap).toBe(2);
+  // Freeze new enemy recruitment/orders for the first encounter, to isolate local-participant assertions.
+  saved.campaign.nations[fixture.enemy].ap=0;
   const chooser=page.waitForEvent("filechooser");await page.getByRole("button",{name:"Load campaign",exact:true}).click();
   await (await chooser).setFiles({name:"military.kingdom.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(saved))});
+  await expect(page.getByText("Campaign restored.",{exact:true})).toBeVisible({timeout:60000});
   await page.getByRole("button",{name:"Military",exact:true}).click({timeout:60000});
   await expect(panel).toContainText("occupy →");
   await expect(panel).toContainText("2 / 3 yearly moves");

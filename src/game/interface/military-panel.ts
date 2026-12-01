@@ -77,14 +77,14 @@ export class MilitaryPanel {
     p.append(el("h2",s.name+" · Military"));
     const stats=el("div","","ko-econ-stats");for(const [k,v] of [["Land units",fmt(regiments.reduce((sum,r)=>sum+Military.getTroops(r.a),0))],["Military personnel",fmt((s.military??[]).reduce((sum,r)=>sum+crewCount(r),0))],["Available manpower",fmt(manpower(s))],["Native upkeep",fmt(Military.getUpkeep(s.i)*100)+"%"]]){const box=el("div");box.append(el("small",k),el("strong",v));stats.append(box);}p.append(stats);
     line(p,n.ap+" / 3 yearly moves · "+fmt(n.gold)+" G");
-    const toggle=el("label","Show occupied territory"),check=el("input");check.type="checkbox";check.checked=this.showOccupation;check.onchange=()=>{this.showOccupation=check.checked;this.overlays(c,true);};toggle.append(check);p.append(toggle);
-    const watching=el("label","Watch new battle after advancing"),watch=el("input");watch.type="checkbox";watch.checked=this.watchOnAdvance;watch.onchange=()=>{this.watchOnAdvance=watch.checked;};watching.append(watch);p.append(watching);
+    const toggle=el("label","Show occupied territory"),check=el("input");check.type="checkbox";check.classList.add("native");check.checked=this.showOccupation;check.onchange=()=>{this.showOccupation=check.checked;this.overlays(c,true);};toggle.append(check);p.append(toggle);
+    const watching=el("label","Watch new battle after advancing"),watch=el("input");watch.type="checkbox";watch.classList.add("native");watch.checked=this.watchOnAdvance;watch.onchange=()=>{this.watchOnAdvance=watch.checked;};watching.append(watch);p.append(watching);
     button(p,this.openRecruit?"Close recruitment":"Raise new regiment",()=>cb.run(()=>{this.openRecruit=!this.openRecruit;this.reinforce=-1;this.counts={};}),false);
     if(this.openRecruit)this.renderRecruit(p,c,s,cb);
     p.append(el("h3","Regiments"));
     if(!regiments.length)line(p,"No land forces. Raise a regiment to begin.");
     for(const r of regiments){
-      const row=el("div","","ko-regiment"),head=el("label",r.name+" · "+Military.getTroops(r.a)+" units"),pick=el("input");pick.type="checkbox";pick.checked=this.selected.has(r.i);pick.setAttribute("aria-label","Select "+r.name);pick.onchange=()=>cb.run(()=>{this.cancel();if(pick.checked)this.selected.add(r.i);else this.selected.delete(r.i);});head.append(pick);row.append(head);
+      const row=el("div","","ko-regiment"),head=el("label",r.name+" · "+Military.getTroops(r.a)+" units"),pick=el("input");pick.type="checkbox";pick.classList.add("native");pick.checked=this.selected.has(r.i);pick.setAttribute("aria-label","Select "+r.name);pick.onchange=()=>cb.run(()=>{this.cancel();if(pick.checked)this.selected.add(r.i);else this.selected.delete(r.i);});head.append(pick);row.append(head);
       const at=cellAt(r),base=baseAt(r),order=orderFor(c,r);line(row,labelCell(at)+" · Base: "+labelCell(base)+" · "+supply(c,r).label);
       line(row,Object.entries(r.u).filter(([,v])=>Military.getTroops(v)>0).map(([u,v])=>Military.getTroops(v)+" "+u).join(" · "));
       line(row,order?order.kind+" → "+labelCell(order.destination):"Awaiting orders");
