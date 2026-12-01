@@ -1085,6 +1085,13 @@ class BurgModule {
   }
 
   /** Move a burg to a free land cell at a map point; a capital stays inside its state or province. A port trades by the water at its new place, if any */
+  /** Adjust map coordinates without changing the burg cell or its economic/political data. */
+  reposition(burgId:number,x:number,y:number):void {
+    const burg=this.living(burgId);const px=rn(x,2),py=rn(y,2);
+    if(Pack.requireCell(px,py)!==burg.cell||pack.cells.h[burg.cell]<20)throw new Error("A burg must stay inside its original land cell");
+    burg.x=px;burg.y=py;Pack.markChanged();
+  }
+
   move(burgId: number, x: number, y: number): void {
     const burg = this.living(burgId);
     const { cells } = pack;

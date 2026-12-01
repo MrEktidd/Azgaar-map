@@ -61,3 +61,5 @@ body.empires-layout .ko-shell{z-index:90}
 
 /* Empires military workspace; native colors and map remain authoritative. */
 .ko-military .ko-regiment,.ko-military .ko-order-draft,.ko-military .ko-recruitment{border:1px solid var(--dark-solid);padding:.45em;margin:.4em 0;background:var(--bg-lighter)}.ko-mil-buttons{display:flex;flex-wrap:wrap;gap:.25em}.ko-mil-buttons button{flex:1 1 auto;margin:0}.ko-military input[type=number]{width:5em}.ko-regiment label{font-weight:bold}.ko-recruit-summary{border-top:1px solid var(--dark-solid);padding:.3em 0}.ko-shell .ko-tabs{flex-wrap:wrap}.ko-military details{padding:.2em 0}.ko-military details summary{cursor:pointer}.ko-military small{overflow-wrap:anywhere}
+
+body.empires-burg-drag-ready #burgIcons use[id^="burg"]{cursor:grab}body.empires-burg-dragging #map,body.empires-burg-dragging #burgIcons use{cursor:grabbing!important}.ko-claim-allowance{display:block;margin:.35em 0;color:var(--dark-solid)}

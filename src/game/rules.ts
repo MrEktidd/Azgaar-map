@@ -5,7 +5,8 @@ export const YEARS_PER_TURN = 1;
 export const CARDS = ["expand", "settle", "market", "road", "develop", "recruit", "diplomacy", "culture", "faith", "attack"] as const;
 export type Card = (typeof CARDS)[number];
 export const COST: Record<Card, number> = { expand: 55, settle: 100, market: 110, road: 70, develop: 90, recruit: 85, diplomacy: 35, culture: 40, faith: 40, attack: 65 };
-export type Nation = { gold: number; ap: number; income: number };
+import type { ClaimAllowance } from "./expansion";
+export type Nation = { gold: number; ap: number; income: number; claim?:ClaimAllowance };
 export type Crisis = { kind: "harvest" | "trade" | "unrest"; state: number; burg: number };
 export type TaskKind = "expand" | "settle" | "market" | "recruit" | "develop" | "secede" | "cede" | "found" | "road" | "trail" | "voyage";
 export type HistoricalTask = { kind: TaskKind; min: number; max: number; done: number; committed?: number };
@@ -58,7 +59,7 @@ export function turnIncome(net: number): number {
 }
 export function creditTurn(c: Campaign, id: number, net: number): void {
   const n = nation(c, id);
-  n.income = turnIncome(net); n.gold += n.income; n.ap = ACTIONS;
+  n.income = turnIncome(net); n.gold += n.income; n.ap = ACTIONS; delete n.claim;
 }
 export function frontier(seed: number, count: number, neighbors: (i: number) => readonly number[], eligible: (i: number) => boolean): number[] {
   const queue = [seed], seen = new Set<number>(), result: number[] = [];

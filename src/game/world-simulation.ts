@@ -20,6 +20,7 @@ import { advanceArmies, queueOffensive } from "./military/army-orders";
 import { baseAt,cellAt } from "./military/campaign-pathfinding";
 import { recruitBatch, recruitmentOptions, recruitmentPrice, quoteRecruitment } from "./military/recruitment";
 export { recruitmentOptions,recruitmentPrice } from "./military/recruitment";
+import { claimCapacity } from "./expansion";
 import { knownRadius, regionDistances } from "./regional-rules";
 import type { LocalIncident } from "./rules";
 
@@ -45,7 +46,7 @@ export function settlementScore(i:number):number{
 }
 export function expansionSize(s:State):number{
   const people=Math.max(0,(s.rural||0)+(s.urban||0)*options.map.units.population.urbanization.rate)*options.map.units.population.scale;
-  return Math.max(1,Math.min(15,Math.round(3+Math.sqrt(people)/30+((s.cells??0)<10?3:0))));
+  return claimCapacity(people,s.cells??0);
 }
 export function stateTrails(id:number){
   return pack.routes.filter(r=>r.group==="trails"&&r.points.length>1&&r.points.every(p=>landOwner(p[2])===id));
