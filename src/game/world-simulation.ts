@@ -85,6 +85,7 @@ export function measuredProgress(base:TurnBaseline,kind:TaskKind,now=snapshot(ba
     case "develop":return Object.entries(base.development).some(([i,v])=>landOwner(Number(i))===base.state&&Development.ofCell(Number(i))>v)?1:0;
     case "secede":return livingStates().filter(s=>!base.nations.includes(s.i)&&base.burgs.includes(s.capital)).length;
     case "cede":return base.land.filter(i=>landOwner(i)!==base.state&&landOwner(i)>0&&pack.states[base.state]?.diplomacy?.[landOwner(i)]==="Enemy").length;
+    case "voyage":return 0; // explicit expeditions have committed progress
     case "found":return livingStates().filter(s=>!base.nations.includes(s.i)&&!before.has(s.center)&&(migrations.includes(s.i)||pack.cells.c[s.center].some(j=>landOwner(j)===base.state))).length;
   }
 }

@@ -34,6 +34,7 @@ export function available(f: Facts, kind: TaskKind): boolean {
     case "found":return f.migration??f.frontier>0;
     case "trail":return (f.trails??0)>0;
     case "road":return (f.roads??0)>0&&f.building;
+    case "voyage":return false; // source eligibility is live in the ruler menu
   }
 }
 const task=(kind:TaskKind,min:number,max:number):HistoricalTask=>({kind,min,max,done:0,committed:0});
@@ -84,7 +85,7 @@ export function reconcileProgress(task:HistoricalTask,measured:number):void {
 
 // Ruler campaigns retain the opportunity system, but never rotate control away from the player.
 export function rulerActions(f:Facts):HistoricalTask[]{
-  const kinds:TaskKind[]=["expand","settle","develop","recruit","market","trail","road"];
+  const kinds:TaskKind[]=["expand","settle","develop","recruit","market","trail","road","voyage"];
   return kinds.map(kind=>task(kind,0,kind==="expand"?Math.max(3,Math.min(45,(f.expansion??3)*3)):3));
 }
 export function rulerOpportunity(c:Campaign,f:Facts,hasArmy:boolean):Opportunity{

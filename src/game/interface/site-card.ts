@@ -34,10 +34,11 @@ function rebuild(i:number,context:PlacementContext){
   const s=readSite(i,context);
   p.replaceChildren();p.dataset.cell=String(i);p.dataset.valid=String(s.valid);
   const head=el("header","","em-site-head");
-  const label=el("div");label.append(el("small",context.tool==="found"?(context.setup?"CAPITAL LOCATION":"EXPEDITION SITE"):"SETTLEMENT SITE"),el("h2",s.settlement||s.biome+" · Cell "+i));
+  const label=el("div");label.append(el("small",context.tool==="voyage"?"COASTAL EXPEDITION":context.tool==="found"?(context.setup?"CAPITAL LOCATION":"EXPEDITION SITE"):"SETTLEMENT SITE"),el("h2",s.settlement||s.biome+" · Cell "+i));
   const score=el("div","","em-site-score");score.append(el("small","Suitability"),el("strong",s.score===null?"—":String(s.score)));
   head.append(label,score);p.append(head);
   const verdict=el("div","","em-site-verdict");verdict.append(icon(s.valid?"ok-circled":"cancel-circled"),el("strong",s.valid?"Valid site":"Invalid site"),el("span",s.reason));p.append(verdict);
+  if(context.tool==="voyage"){const section=el("section");title(section,"Expedition","flag");row(section,"Departure",context.voyageSource??"None");row(section,"Water steps",context.voyageDistance===undefined?"Unreachable":String(context.voyageDistance));row(section,"Cost",(context.voyageCost??0)+" G + 1 move");p.append(section);}
   if(!s.land){const section=el("section");title(section,"Geography","globe");row(section,"Biome",s.biome);row(section,"Height",s.height);p.append(section);return;}
   const grid=el("div","","em-site-grid");
   const economy=el("section","","em-site-economy");title(economy,"Resources & economy","hammer");
@@ -129,7 +130,7 @@ function rebuildAction(p:HTMLElement,i:number,c:PlacementContext){
   }
 }
 export function showSiteCard(i:number,context:PlacementContext,x:number,y:number):void{
-  const p=mount(),key=[i,context.tool,context.state,context.valid,context.minimumLand,context.setup,context.claim?.join(","),context.remaining,context.unit,context.count,context.regiment,context.affordable].join(":");
+  const p=mount(),key=[i,context.tool,context.state,context.valid,context.minimumLand,context.setup,context.claim?.join(","),context.remaining,context.unit,context.count,context.regiment,context.affordable,context.voyageDistance,context.voyageSource].join(":");
   if(key!==lastKey){rebuild(i,context);lastKey=key;}
   p.hidden=false;shown=true;document.body.classList.add("empires-site-active");
   const header=document.querySelector(".ko-top")?.getBoundingClientRect();

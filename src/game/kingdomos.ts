@@ -25,6 +25,7 @@ import { nextDevelopment } from "./development-rules";
 import { BattleScreen } from "@/controllers/political/battle/battle-screen";
 import { economicRows, economicSignals, formatQuantity } from "./economy-intel";
 import { diplomacy, diplomaticCost, pactActive, relationOptions, type DiplomaticAction } from "./diplomacy";
+import { boatGood, voyageSources, voyageRange, voyageCost, voyageSite, establishOutpost } from "./voyages";
 import { setCampaignRegimentStacking } from "@/renderers/draw-military";
 import { canFieldArmy, landTroopCount } from "./campaign-battles";
 import { highlightNation, clearNationHighlight } from "./interface/nation-highlight";
@@ -32,15 +33,15 @@ import { goodIcon, showSiteCard, hideSiteCard, siteCardVisible } from "./interfa
 import "./interface/theme.css";
 
 type SaveFile = { format: "kingdomos-campaign"; world: string; campaign: Campaign };
-type Tool = "inspect" | "found" | "paint" | "settle" | "market" | "develop" | "recruit" | "secede" | "cede" | "road" | "trail";
-const tools: Record<TaskKind,Tool> = {expand:"paint",settle:"settle",market:"market",develop:"develop",recruit:"recruit",secede:"secede",cede:"cede",found:"found",road:"road",trail:"trail"};
-const labels: Record<Tool,string>={inspect:"Inspect / pan",found:"Found nation",paint:"Paint territory",settle:"Place settlement",market:"Establish market",develop:"Develop cell",recruit:"Raise troops",secede:"Lead a rebellion",cede:"Surrender territory",road:"Upgrade road",trail:"Draw trail"};
-const glyph:Record<Tool,string>={inspect:"⌖",found:"⚑",paint:"▧",settle:"⌂",market:"▤",develop:"↗",recruit:"⚔",secede:"⚐",cede:"↙",road:"⇄",trail:"⤳"};
-const instructions:Record<Tool,string>={inspect:"Click land to inspect it; drag to pan and scroll to zoom.",found:"Choose unclaimed land anywhere on the map, including a distant homeland.",paint:"Hover along your frontier, then click to claim the green cells.",settle:"Hover empty land within the kingdom to compare sites, then click to found a settlement.",market:"Click an owned settlement without a market.",develop:"Hover an owned populated cell to preview its next development level and economic effects. Click to improve that cell only.",recruit:"Choose troop type and quantity, then click an owned settlement.",secede:"Click a non-capital settlement to establish a breakaway nation.",cede:"Click land bordering an enemy to transfer it to that enemy.",road:"Click a trail inside the kingdom to invest 40 gold in a developed road.",trail:"Click a starting settlement, then waypoints across owned land, and finish at another settlement."};
+type Tool = "inspect" | "found" | "paint" | "settle" | "market" | "develop" | "recruit" | "secede" | "cede" | "road" | "trail" | "voyage";
+const tools: Record<TaskKind,Tool> = {expand:"paint",settle:"settle",market:"market",develop:"develop",recruit:"recruit",secede:"secede",cede:"cede",found:"found",road:"road",trail:"trail",voyage:"voyage"};
+const labels: Record<Tool,string>={inspect:"Inspect / pan",found:"Found nation",paint:"Paint territory",settle:"Place settlement",market:"Establish market",develop:"Develop cell",recruit:"Raise troops",secede:"Lead a rebellion",cede:"Surrender territory",road:"Upgrade road",trail:"Draw trail",voyage:"Coastal expedition"};
+const glyph:Record<Tool,string>={inspect:"⌖",found:"⚑",paint:"▧",settle:"⌂",market:"▤",develop:"↗",recruit:"⚔",secede:"⚐",cede:"↙",road:"⇄",trail:"⤳",voyage:"⚓"};
+const instructions:Record<Tool,string>={inspect:"Click land to inspect it; drag to pan and scroll to zoom.",found:"Choose unclaimed land anywhere on the map, including a distant homeland.",paint:"Hover along your frontier, then click to claim the green cells.",settle:"Hover empty land within the kingdom to compare sites, then click to found a settlement.",market:"Click an owned settlement without a market.",develop:"Hover an owned populated cell to preview its next development level and economic effects. Click to improve that cell only.",recruit:"Choose troop type and quantity, then click an owned settlement.",secede:"Click a non-capital settlement to establish a breakaway nation.",cede:"Click land bordering an enemy to transfer it to that enemy.",road:"Click a trail inside the kingdom to invest 40 gold in a developed road.",trail:"Click a starting settlement, then waypoints across owned land, and finish at another settlement.",voyage:"Choose a boatbuilding settlement, then hover a reachable unclaimed coast or navigable riverbank to establish an outpost."};
 let campaign:Campaign|null=null,pending:SaveFile|null=null,pendingTimer:ReturnType<typeof setTimeout>|undefined;
 let panel:HTMLElement,selectedCell=-1,hoverCell=-1,brush=3,tool:Tool="inspect",status="",busy=false,mapReady=false,collapsed=false,showIntel=false;
 let nationName="",capitalName="",burgName="",unit="",count=10,regiment=-1;
-let trailCells:number[]=[];
+let trailCells:number[]=[];let voyageOrigin=-1;
 let inspected=0, eventsCollapsed=false, reportOpen=false, statsOpen=false;
 let sideTab:"history"|"nation"|"economy"|"campaign"="history";
 let economyFilter="";let economyMode="all";
@@ -54,7 +55,7 @@ const requireGame=()=>{if(!campaign)throw Error("Start a campaign first");return
 const current=()=>campaign&&pack.states[campaign.active]?.i&&!pack.states[campaign.active].removed?pack.states[campaign.active]:null;
 const requireState=()=>{const s=current();if(!s)throw Error("Select a nation first");return s;};
 const taskFor=(t:Tool)=>campaign&&!free()?pendingTask(campaign,(Object.keys(tools) as TaskKind[]).find(k=>tools[k]===t) as TaskKind):undefined;
-const allowed=(t:Tool)=>t==="inspect"||!!free()||!!campaign&&!!taskFor(t)&&nation(campaign,campaign.active).ap>0;
+const allowed=(t:Tool)=>t==="inspect"||!!free()&&t!=="voyage"||!!campaign&&!!taskFor(t)&&nation(campaign,campaign.active).ap>0;
 const nfmt=(n:number)=>Math.round(n).toLocaleString();
 function record(message:string,ids:number[]=[]):void{
   const c=requireGame();c.log.unshift("Year "+c.year+" — "+message);c.log=c.log.slice(0,300);
@@ -102,7 +103,7 @@ function nextOpportunity():void{
   d.incident=d.mode==="ruler"&&f?localIncident(c,f.id):undefined;
   const nearby=f?(pack.states[f.id].neighbors??[]).filter(id=>id&&pack.states[id]&&!pack.states[id].removed&&["Neutral","Suspicion","Rival","Friendly"].includes(pack.states[f.id].diplomacy?.[id]??"Neutral")):[];
   if(f&&nearby.length&&c.turn%7===0)d.regional=nearby[0];
-  selectedCell=-1;hoverCell=-1;tool="inspect";unit="";regiment=-1;drawSelection();drawPreview();
+  selectedCell=-1;hoverCell=-1;tool="inspect";unit="";regiment=-1;voyageOrigin=-1;drawSelection();drawPreview();
   sideTab="history";eventsCollapsed=false;
   if(f&&d.mode!=="ruler")focus(pack.states[f.id],true);
 }
@@ -188,7 +189,7 @@ function chooseTool(next:Tool):void{
   if(next!=="inspect"){collapsed=false;sideTab="history";eventsCollapsed=false;}
   if(next==="trail"||next==="road")Layers.show("routes","burgIcons","labels");
   if(next==="paint"||next==="cede")Layers.show("states","borders");
-  if(["settle","market","recruit","secede"].includes(next))Layers.show("burgIcons","labels");
+  if(["settle","market","recruit","secede","voyage"].includes(next))Layers.show("burgIcons","labels");
 }
 function setupCanSettle(s:State):boolean{
   return (s.cells??0)>=10&&pack.cells.i.some(i=>settlementSite(s.i,i));
@@ -206,6 +207,7 @@ function previewCells(i:number):number[]{
   if(tool==="market")return owned&&b?.i&&!isMarket(b.i)?[i]:[];
   if(tool==="develop")return owned&&Development.isPeopled(i)&&Development.ofCell(i)<100?[i]:[];
   if(tool==="recruit")return owned&&b?.i&&(regiment<0||s.military?.some(r=>r.i===regiment&&r.cell===i&&!r.n))&&Number.isInteger(count)&&count>0&&count<=(affordableRecruitment(campaign,s).find(u=>u.name===unit)?.count??0)?[i]:[];
+  if(tool==="voyage")return nation(campaign,s.i).gold>=voyageCost()&&voyageSite(s,pack.burgs[voyageOrigin],i)!==undefined?[i]:[];
   if(tool==="secede")return owned&&b?.i&&!b.capital?[i]:[];
   if(tool==="cede")return cedeTo(s,i)?[i]:[];
   return [];
@@ -254,6 +256,9 @@ function executeMap(i:number):void{
       record(state.name+" developed "+name+" from "+before+" to "+after,[state.i]);status=name+" development: "+before+" → "+after+". Economy updates next turn or on manual refresh.";
     }else if(tool==="recruit"){
       recruitCampaign(c,state,unit,count,b,regiment<0?undefined:regiment);Layers.show("military");record(state.name+" recruited "+count+" "+unit+" for "+(recruitmentPrice(unit)*count)+" G",[state.i]);status="Troops raised.";
+    }else if(tool==="voyage"){
+      const origin=pack.burgs[voyageOrigin],id=establishOutpost(c,state,origin,i);
+      if(burgName.trim())Burgs.rename(id,burgName.trim());burgName="";record(state.name+" established "+pack.burgs[id].name+" by boat from "+origin.name,[state.i]);status="Coastal outpost founded.";
     }else if(tool==="secede"){
       const id=secedeNative(state,b);nation(c,id);record(pack.states[id].name+" broke away from "+state.name,[state.i,id]);status="A new nation has declared independence.";
     }else if(tool==="cede"){
@@ -278,7 +283,7 @@ function syncNativeChrome():void{
 function saveCampaign(): void {
   reconcile();clearNationHighlight();
   document.getElementById("ko-preview")?.remove();
-  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit"))hideSiteCard(); document.getElementById("ko-selection")?.remove();
+  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit"||tool==="voyage"))hideSiteCard(); document.getElementById("ko-selection")?.remove();
   const data: SaveFile = { format: "kingdomos-campaign", world: Save.prepareMapData(), campaign: requireGame() };
   drawPreview(); drawSelection();
   const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
@@ -342,6 +347,9 @@ function toolControls(p:HTMLElement):void{
       p.append(elem("small","Available: "+limit+" troops based on manpower, equipment and treasury. "+recruitmentPrice(unit)+" G per unit; one yearly action per recruitment. Reinforce at the regiment’s base."));
     }
   }
+  if(tool==="voyage"){const s=current(),sources=s?voyageSources(s):[];if(!sources.some(b=>b.i===voyageOrigin))voyageOrigin=sources[0]?.i??-1;
+    if(sources.length){select(p,"Departure settlement",sources.map(b=>[b.i,(b.name??"Settlement")+" · "+voyageRange(b)+" water steps"]),voyageOrigin,v=>{voyageOrigin=Number(v);hoverCell=-1;drawPreview();});field(p,"Settlement name",burgName,v=>{burgName=v;});p.append(elem("small","Commission expedition: "+voyageCost()+" G · one yearly action. No sea route is automatically constructed."));}
+    else p.append(elem("small","Requires a coastal or navigable-river burg with Boats technology (level "+(boatGood()?.development??"unknown")+") and a locally available boat or recipe inputs. Refresh the economy after development."));}
   button(p,"Cancel tool",()=>chooseTool("inspect"));
 }
 function renderTask(parent:HTMLElement,t:HistoricalTask):void{
@@ -537,7 +545,7 @@ function render():void{
 }
 function drawPreview():void{
   document.getElementById("ko-preview")?.remove();
-  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit"))hideSiteCard();
+  if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit"||tool==="voyage"))hideSiteCard();
   if(collapsed||!campaign||tool==="inspect"||(hoverCell<0&&!trailCells.length))return;
   const view=document.getElementById("viewbox");if(!view)return;
   const group=document.createElementNS("http://www.w3.org/2000/svg","g");group.id="ko-preview";group.setAttribute("pointer-events","none");
@@ -574,8 +582,8 @@ function mount():void{
     document.addEventListener("pointermove",e=>{
       if(!campaign||collapsed||busy||options.app.mode||tool==="inspect"||e.buttons){hideSiteCard();return;}
       const id=mapCell(e)??-1;if(id!==hoverCell){hoverCell=id;drawPreview();}
-      if(id<0||!(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit")){hideSiteCard();return;}
-      try{const s=current(),cells=previewCells(id),t=taskFor(tool);showSiteCard(id,{tool,state:s?.i??0,valid:cells.length>0,minimumLand:s?Math.max(10,towns(s.i).length*8):10,setup:!!inSetup(),claim:tool==="paint"?cells:undefined,remaining:t?t.max-t.done:undefined,unit,count,regiment,unitCost:recruitmentPrice(unit),affordable:s?affordableRecruitment(campaign,s).find(u=>u.name===unit)?.count??0:0},e.clientX,e.clientY);}catch(error){hideSiteCard();console.warn("Site card failed",error);}
+      if(id<0||!(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit"||tool==="voyage")){hideSiteCard();return;}
+      try{const s=current(),cells=previewCells(id),t=taskFor(tool);showSiteCard(id,{tool,state:s?.i??0,valid:cells.length>0,minimumLand:s?Math.max(10,towns(s.i).length*8):10,setup:!!inSetup(),claim:tool==="paint"?cells:undefined,remaining:t?t.max-t.done:undefined,unit,count,regiment,unitCost:tool==="recruit"?recruitmentPrice(unit):undefined,affordable:tool==="recruit"&&s?affordableRecruitment(campaign,s).find(u=>u.name===unit)?.count??0:undefined,voyageDistance:tool==="voyage"&&s?voyageSite(s,pack.burgs[voyageOrigin],id):undefined,voyageCost:tool==="voyage"?voyageCost():undefined,voyageSource:pack.burgs[voyageOrigin]?.name},e.clientX,e.clientY);}catch(error){hideSiteCard();console.warn("Site card failed",error);}
     },true);
     document.addEventListener("pointerdown",()=>hideSiteCard(),true);
     document.addEventListener("pointercancel",hideSiteCard,true);
@@ -594,7 +602,7 @@ function mount():void{
     document.addEventListener("keyup",e=>{if(campaign&&e.shiftKey&&tool!=="inspect"){tool="inspect";trailCells=[];hoverCell=-1;drawPreview();}},true);
     document.addEventListener("keydown",e=>{if(e.key==="Escape"&&campaign&&!collapsed&&tool!=="inspect"&&!options.app.mode){chooseTool("inspect");render();}});
     window.addEventListener("kingdomos:map-tooltip",e=>{
-      if(campaign&&!collapsed&&!options.app.mode&&(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit")&&siteCardVisible())e.preventDefault();
+      if(campaign&&!collapsed&&!options.app.mode&&(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit"||tool==="voyage")&&siteCardVisible())e.preventDefault();
     });
   }render();
 }
