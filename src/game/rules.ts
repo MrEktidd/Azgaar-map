@@ -14,7 +14,7 @@ export type TurnBaseline = { state: number; land: number[]; burgs: number[]; mar
 export type AnnualReport = { year:number; featured:string; entries:string[]; states:number; burgs:number; people:number };
 export type LocalIncident = { kind: "raid" | "rebellion"; actor: number; target: number; burg?: number; resolved?: string };
 export type CampaignBattleRecord = { event:number; year:number; attacker:number; defender:number; message:string };
-export type DirectorState = { diplomacyUsed?: boolean; pacts?: {a:number;b:number;until:number}[]; battles?: CampaignBattleRecord[]; incident?: LocalIncident; localNews?: string[]; yearActions?: string[]; raidUsed?: boolean; migrationFoundings?: number[]; newborns?: number[]; baseline?: TurnBaseline; report?: AnnualReport; regional?: number; regionalResolved?: boolean; legacyCredit?: boolean; mode: "director" | "ruler"; ruler?: number; last: number; seen: Record<number, number>; opportunity: Opportunity | null; objective?: "chronicle"; completed: number };
+export type DirectorState = { flexibleActions?: boolean; diplomacyUsed?: boolean; pacts?: {a:number;b:number;until:number}[]; battles?: CampaignBattleRecord[]; incident?: LocalIncident; localNews?: string[]; yearActions?: string[]; raidUsed?: boolean; migrationFoundings?: number[]; newborns?: number[]; baseline?: TurnBaseline; report?: AnnualReport; regional?: number; regionalResolved?: boolean; legacyCredit?: boolean; mode: "director" | "ruler"; ruler?: number; last: number; seen: Record<number, number>; opportunity: Opportunity | null; objective?: "chronicle"; completed: number };
 export type Campaign = { director?: DirectorState; version: 1; phase?: "setup" | "play"; year: number; turn: number; rng: number; active: number; nations: Record<number, Nation>; hand: Card[]; crisis: Crisis | null; log: string[] };
 export function random(c: Campaign): number {
   let n = c.rng >>> 0 || 1;
@@ -38,6 +38,7 @@ export function newCampaign(year: number, seed: string): Campaign {
 export function nation(c: Campaign, id: number): Nation {
   return c.nations[id] ??= { gold: START_GOLD, ap: ACTIONS, income: 0 };
 }
+export function spendAction(c:Campaign,id:number):void{const n=nation(c,id);if(n.ap<1)throw Error("No yearly actions remaining");n.ap--;}
 export function price(c: Campaign, card: Card): number {
   return Math.ceil(COST[card] * (c.hand.includes(card) ? 0.65 : 1));
 }

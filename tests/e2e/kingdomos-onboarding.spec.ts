@@ -108,6 +108,7 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await page.getByRole("button",{name:"Focus capital"}).click();
   await page.getByRole("button",{name:"Begin history",exact:true}).click();
   await expect(page.locator(".ko-opportunity")).toBeVisible();
+  await expect(page.locator(".ko-action-budget")).toHaveText("3 / 3 yearly actions remaining");
   await expect(page).toHaveTitle(/Azgaar Empires/);
   await page.getByRole("button",{name:"Collapse Empires panel"}).click();
   await expect(page.locator(".ko-side-content")).toBeHidden();
@@ -208,6 +209,7 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   const expected=target.all.slice();expected[target.i]=Math.min(100,target.level+2);
   await expect.poll(()=>page.evaluate(()=>Array.from(pack.cells.development))).toEqual(expected);
   await expect(page.getByRole("button",{name:/Develop cell/})).toBeDisabled();
+  await expect(page.locator(".ko-action-budget")).toHaveText("2 / 3 yearly actions remaining");
   await expect(page.locator(".ko-task").filter({has:page.getByRole("button",{name:/Develop cell/})})).toContainText("1 / 1 actions · Complete");
   await page.getByRole("button",{name:"Sync tasks"}).click();
   await expect(page.getByRole("button",{name:/Develop cell/})).toBeDisabled();
@@ -216,6 +218,7 @@ test("guided frontier: capital, paint and settlement", async ({ page }) => {
   await page.getByRole("button",{name:"Save campaign",exact:true}).click();
   const completedSave=JSON.parse(await fs.readFile((await (await completedDownload).path())!,"utf8"));
   expect(completedSave.campaign.director.opportunity.tasks[0]).toMatchObject({kind:"develop",done:1,committed:1});
+  expect(completedSave.campaign.nations[state].ap).toBe(2);
   const completedChooser=page.waitForEvent("filechooser");
   await page.getByRole("button",{name:"Load campaign",exact:true}).click();
   await (await completedChooser).setFiles({name:"completed-development.kingdom.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(completedSave))});

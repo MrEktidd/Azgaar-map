@@ -118,7 +118,7 @@ function rebuildAction(p:HTMLElement,i:number,c:PlacementContext){
     p.append(main,el("div","Local production potential, not guaranteed market sales. The highlighted cells are the exact proposed claim.","em-site-notes"));
   }else{
     const u=options.map.military.units.find(u=>u.name===c.unit),limit=state?.i?recruitmentOptions(state).find(v=>v.name===c.unit)?.count??0:0;
-    title(main,"Recruitment capacity","users");row(main,"Unit",u?.name??"None");row(main,"Requested",String(c.count??0));row(main,"Available (equipped)",String(limit));
+    title(main,"Recruitment capacity","users");row(main,"Unit",u?.name??"None");row(main,"Requested",String(c.count??0));row(main,"Available (equipped)",String(limit));row(main,"Affordable",String(c.affordable??limit));row(main,"Recruitment cost",String((c.unitCost??0)*(c.count??0))+" G + 1 move");
     const existing=state?.military?.find(r=>r.i===c.regiment);
     row(main,"Regiment",existing?.name??"New regiment");row(main,"Resulting troops",String(Military.getTroops(existing?.a??0)+(c.count??0)));
     if(u){title(main,"Unit characteristics","flag");row(main,"Attack / defence",u.attack+" / "+u.defense);row(main,"Speed",u.speed+" km/h");row(main,"Morale",String(u.morale));row(main,"Crew per unit",String(u.crew));
@@ -129,7 +129,7 @@ function rebuildAction(p:HTMLElement,i:number,c:PlacementContext){
   }
 }
 export function showSiteCard(i:number,context:PlacementContext,x:number,y:number):void{
-  const p=mount(),key=[i,context.tool,context.state,context.valid,context.minimumLand,context.setup,context.claim?.join(","),context.remaining,context.unit,context.count,context.regiment].join(":");
+  const p=mount(),key=[i,context.tool,context.state,context.valid,context.minimumLand,context.setup,context.claim?.join(","),context.remaining,context.unit,context.count,context.regiment,context.affordable].join(":");
   if(key!==lastKey){rebuild(i,context);lastKey=key;}
   p.hidden=false;shown=true;document.body.classList.add("empires-site-active");
   const header=document.querySelector(".ko-top")?.getBoundingClientRect();

@@ -100,13 +100,25 @@ export function recruitmentOptions(s:State):{name:string;count:number}[]{
     return equipped>0?[{name:u.name,count:equipped}]:[];
   });
 }
+export function recruitmentPrice(unit:string):number{
+  const u=options.map.military.units.find(u=>u.name===unit);
+  return Math.max(1,Math.ceil((u?.crew??1)/4)+(u?.goods?.length??0));
+}
+export function affordableRecruitment(c:Campaign,s:State):{name:string;count:number}[]{
+  return recruitmentOptions(s).map(u=>({...u,count:Math.min(u.count,Math.max(0,Math.floor(nation(c,s.i).gold/recruitmentPrice(u.name))))})).filter(u=>u.count>0);
+}
+export function recruitCampaign(c:Campaign,s:State,unit:string,count:number,burgId:number,regiment?:number):void{
+  const cost=recruitmentPrice(unit)*count;
+  if(!Number.isInteger(count)||count<1||nation(c,s.i).gold<cost)throw Error("Not enough gold or invalid recruitment quantity");
+  recruitNative(s,unit,count,burgId,regiment);nation(c,s.i).gold-=cost;
+}
 export function recruitNative(s:State,unit:string,count:number,burgId:number,regiment?:number):void{
   const available=recruitmentOptions(s).find(u=>u.name===unit);
   if(!available||!Number.isInteger(count)||count<1||count>available.count)throw Error("Not enough manpower or equipment");
   const b=pack.burgs[burgId];
   if(!b?.i||b.removed||b.state!==s.i)throw Error("Choose an owned settlement");
   const existing=regiment===undefined?undefined:s.military?.find(r=>r.i===regiment&&!r.n);
-  if(regiment!==undefined&&!existing)throw Error("Regiment no longer available");
+  if(regiment!==undefined&&(!existing||existing.cell!==b.cell))throw Error("Choose the settlement where this regiment is based.");
   const id=existing?.i??Military.add(s.i,b.x,b.y);
   const units=Object.fromEntries(Object.entries(existing?.u??{}).map(([name,p])=>[name,Military.getTroops(p)]));
   units[unit]=(units[unit]||0)+count;
@@ -227,8 +239,8 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
       }
       if(f.building&&f.roads&&n.gold>=40&&roll<.81){const road=stateTrails(s.i)[0];if(road){investRoad(c,s,road.i);log(s.name+" invested in a road",[s.i]);continue;}}
       if(f.recruit&&roll<.85){
-        const choice=pick(c,recruitmentOptions(s)),capital=capitalOf(s);
-        if(choice&&capital){recruitNative(s,choice.name,choice.count,capital.i);log(s.name+" recruited "+choice.count+" "+choice.name,[s.i]);continue;}
+        const choice=pick(c,affordableRecruitment(c,s)),capital=capitalOf(s);
+        if(choice&&capital){const existing=s.military?.find(r=>!r.n&&r.cell===capital.cell);recruitCampaign(c,s,choice.name,choice.count,capital.i,existing?.i);log(s.name+" recruited "+choice.count+" "+choice.name,[s.i]);continue;}
       }
       if(a.develop.length&&roll<.91){
         const i=pick(c,a.develop.filter(i=>landOwner(i)===s.i&&Development.isPeopled(i)));

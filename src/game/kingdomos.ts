@@ -17,15 +17,16 @@ import { Events } from "@/model/story/events";
 import { Layers } from "@/renderers/layers";
 import { Load } from "@/services/io/load";
 import { Save } from "@/services/io/save";
-import { advanceClock, pathBetween, nation, newCampaign, type Campaign, type HistoricalTask, type TaskKind } from "./rules";
-import { canConclude, createOpportunity, director, pendingTask, progressTask, reconcileProgress, restoreTaskCredit, selectFeatured, rulerOpportunity } from "./director";
-import { applyLosses, capitalOf, canFound, cedeTo, claimPreview, foundNative, isLand, isMarket, landOwner, livingStates, recruitNative, recruitmentOptions, rerunEconomy, secedeNative, simulateYear, surveyWorld, towns, settlementSite, snapshot, measuredProgress, roadAt, investRoad, knownRegion, spawnLocalRival, troopCount, localIncident, resolveIncident, skirmish } from "./world-simulation";
+import { advanceClock, pathBetween, nation, newCampaign, spendAction, type Campaign, type HistoricalTask, type TaskKind } from "./rules";
+import { canConclude, createOpportunity, director, pendingTask, progressTask, reconcileProgress, restoreTaskCredit, selectFeatured, rulerOpportunity, rulerActions } from "./director";
+import { applyLosses, capitalOf, canFound, cedeTo, claimPreview, foundNative, isLand, isMarket, landOwner, livingStates, recruitCampaign, affordableRecruitment, recruitmentPrice, expansionSize, rerunEconomy, secedeNative, simulateYear, surveyWorld, towns, settlementSite, snapshot, measuredProgress, roadAt, investRoad, knownRegion, spawnLocalRival, troopCount, localIncident, resolveIncident, skirmish } from "./world-simulation";
 import { createWorkspace, mountWorkspace, gameRequested, GAME_NAME, gameRelease, syncHeader } from "./interface/workspace";
 import { nextDevelopment } from "./development-rules";
 import { BattleScreen } from "@/controllers/political/battle/battle-screen";
 import { economicRows, economicSignals, formatQuantity } from "./economy-intel";
 import { diplomacy, diplomaticCost, pactActive, relationOptions, type DiplomaticAction } from "./diplomacy";
-import { canFieldArmy } from "./campaign-battles";
+import { setCampaignRegimentStacking } from "@/renderers/draw-military";
+import { canFieldArmy, landTroopCount } from "./campaign-battles";
 import { highlightNation, clearNationHighlight } from "./interface/nation-highlight";
 import { goodIcon, showSiteCard, hideSiteCard, siteCardVisible } from "./interface/site-card";
 import "./interface/theme.css";
@@ -53,7 +54,7 @@ const requireGame=()=>{if(!campaign)throw Error("Start a campaign first");return
 const current=()=>campaign&&pack.states[campaign.active]?.i&&!pack.states[campaign.active].removed?pack.states[campaign.active]:null;
 const requireState=()=>{const s=current();if(!s)throw Error("Select a nation first");return s;};
 const taskFor=(t:Tool)=>campaign&&!free()?pendingTask(campaign,(Object.keys(tools) as TaskKind[]).find(k=>tools[k]===t) as TaskKind):undefined;
-const allowed=(t:Tool)=>t==="inspect"||!!free()||!!taskFor(t);
+const allowed=(t:Tool)=>t==="inspect"||!!free()||!!campaign&&!!taskFor(t)&&nation(campaign,campaign.active).ap>0;
 const nfmt=(n:number)=>Math.round(n).toLocaleString();
 function record(message:string,ids:number[]=[]):void{
   const c=requireGame();c.log.unshift("Year "+c.year+" — "+message);c.log=c.log.slice(0,300);
@@ -94,6 +95,7 @@ function start(reset:boolean):void{
 }
 function nextOpportunity():void{
   const c=requireGame(),d=director(c),f=selectFeatured(c,surveyWorld(d.ruler??c.active).map(v=>v.facts));
+  d.flexibleActions=d.mode==="ruler";
   d.opportunity=f?(d.mode==="ruler"?rulerOpportunity(c,f,troopCount(pack.states[f.id])>0):createOpportunity(c,f)):null;c.active=f?.id??0;c.crisis=null;inspected=c.active;
   d.baseline=f?snapshot(f.id):undefined;d.legacyCredit=false;d.migrationFoundings=[];trailCells=[];
   d.regional=undefined;d.regionalResolved=false;d.raidUsed=false;d.diplomacyUsed=false;d.pacts=d.pacts?.filter(p=>p.until>c.turn);d.yearActions=[];
@@ -181,7 +183,7 @@ function advance():void{
   nextOpportunity();redraw();status=d.mode==="ruler"&&!current()?"Your kingdom has fallen. Choose another nation in the Nation tab to continue.":"One year passed. Nearby developments are in the History panel.";
 }
 function chooseTool(next:Tool):void{
-  if(!allowed(next))throw Error("This action is not part of the current opportunity. Use the native Azgaar editor for unrestricted worldbuilding.");
+  if(!allowed(next))throw Error("No yearly actions remain or this action is unavailable.");
   tool=next;trailCells=[];hoverCell=-1;drawPreview();drawSelection();
   if(next!=="inspect"){collapsed=false;sideTab="history";eventsCollapsed=false;}
   if(next==="trail"||next==="road")Layers.show("routes","burgIcons","labels");
@@ -197,13 +199,13 @@ function previewCells(i:number):number[]{
   if(tool==="found")return (free()?isLand(i)&&!landOwner(i):!!s&&canFound(i))?[i]:[];
   if(!s)return [];
   const owned=landOwner(i)===s.i,b=pack.burgs[pack.cells.burg[i]];
-  if(tool==="paint")return claimPreview(s,i,Math.min(brush,t?t.max-t.done:brush));
+  if(tool==="paint")return claimPreview(s,i,Math.min(brush,t?t.max-t.done:brush,free()?brush:expansionSize(s)));
   if(tool==="settle")return owned&&settlementSite(s.i,i)&&(s.cells??0)>=Math.max(10,towns(s.i).length*8)?[i]:[];
   if(tool==="trail")return trailCells.length?pathBetween(trailCells.at(-1)!,i,j=>pack.cells.c[j],j=>isLand(j)&&landOwner(j)===s.i&&(j===trailCells.at(-1)||!trailCells.includes(j))):owned&&b?.i?[i]:[];
   if(tool==="road")return owned&&roadAt(s.i,i)?[i]:[];
   if(tool==="market")return owned&&b?.i&&!isMarket(b.i)?[i]:[];
   if(tool==="develop")return owned&&Development.isPeopled(i)&&Development.ofCell(i)<100?[i]:[];
-  if(tool==="recruit")return owned&&b?.i&&Number.isInteger(count)&&count>0&&count<=(recruitmentOptions(s).find(u=>u.name===unit)?.count??0)?[i]:[];
+  if(tool==="recruit")return owned&&b?.i&&(regiment<0||s.military?.some(r=>r.i===regiment&&r.cell===i&&!r.n))&&Number.isInteger(count)&&count>0&&count<=(affordableRecruitment(campaign,s).find(u=>u.name===unit)?.count??0)?[i]:[];
   if(tool==="secede")return owned&&b?.i&&!b.capital?[i]:[];
   if(tool==="cede")return cedeTo(s,i)?[i]:[];
   return [];
@@ -251,7 +253,7 @@ function executeMap(i:number):void{
       const name=pack.burgs[b]?.name||"cell "+i;
       record(state.name+" developed "+name+" from "+before+" to "+after,[state.i]);status=name+" development: "+before+" → "+after+". Economy updates next turn or on manual refresh.";
     }else if(tool==="recruit"){
-      recruitNative(state,unit,count,b,regiment<0?undefined:regiment);Layers.show("military");record(state.name+" recruited "+count+" "+unit,[state.i]);status="Troops raised.";
+      recruitCampaign(c,state,unit,count,b,regiment<0?undefined:regiment);Layers.show("military");record(state.name+" recruited "+count+" "+unit+" for "+(recruitmentPrice(unit)*count)+" G",[state.i]);status="Troops raised.";
     }else if(tool==="secede"){
       const id=secedeNative(state,b);nation(c,id);record(pack.states[id].name+" broke away from "+state.name,[state.i,id]);status="A new nation has declared independence.";
     }else if(tool==="cede"){
@@ -259,12 +261,13 @@ function executeMap(i:number):void{
       States.setCells(enemy,[i]);if(!t||t.done===0)applyLosses(state,.15);record(state.name+" surrendered territory to "+pack.states[enemy].name,[state.i,enemy]);status="Territory transferred.";
     }
   }
-  if(t){progressTask(t,amount);if(t.done>=t.max)tool="inspect";}
+  if(t){progressTask(t,amount);spendAction(c,c.active);if(t.done>=t.max||nation(c,c.active).ap===0)tool="inspect";}
   redraw();
 }
 function syncNativeChrome():void{
   const restricted=!!campaign;
   Burgs.autoConnectRoutes=!restricted;
+  setCampaignRegimentStacking(restricted);
   document.body.classList.toggle("ko-restricted",restricted);
   const grid=document.getElementById("regenerateFeature");
   grid?.previousElementSibling?.classList.toggle("ko-hide-native",restricted);
@@ -331,19 +334,19 @@ function toolControls(p:HTMLElement):void{
   if(tool==="settle"){field(p,"Settlement name",burgName,v=>{burgName=v;});p.append(elem("small","Game placement needs suitable land and at least one intervening cell from existing settlements."));const s=current();if(inSetup()&&s&&!setupCanSettle(s))button(p,"Continue expanding",()=>chooseTool("paint"));}
   if(tool==="recruit"){
     const s=current();if(s){
-      const choices=recruitmentOptions(s);if(!choices.some(u=>u.name===unit))unit=choices[0]?.name??"";
+      const choices=affordableRecruitment(requireGame(),s);if(!choices.some(u=>u.name===unit))unit=choices[0]?.name??"";
       const limit=choices.find(u=>u.name===unit)?.count??0;count=Math.max(1,Math.min(count,limit||1));
       select(p,"Unit",choices.map(u=>[u.name,u.name+" (up to "+u.count+")"]),unit,v=>{unit=v;});
       const l=elem("label","Quantity"),input=elem("input");input.type="number";input.min="1";input.max=String(limit);input.value=String(count);input.oninput=()=>{count=Number(input.value);};l.append(input);p.append(l);
       select(p,"Regiment",[[-1,"New regiment"],...(s.military??[]).filter(r=>!r.n).map(r=>[r.i,r.name] as [number,string])],regiment,v=>{regiment=Number(v);});
-      p.append(elem("small","Available: "+limit+" troops based on manpower and equipment in the last economy run."));
+      p.append(elem("small","Available: "+limit+" troops based on manpower, equipment and treasury. "+recruitmentPrice(unit)+" G per unit; one yearly action per recruitment. Reinforce at the regiment’s base."));
     }
   }
   button(p,"Cancel tool",()=>chooseTool("inspect"));
 }
 function renderTask(parent:HTMLElement,t:HistoricalTask):void{
   const row=elem("div","","ko-task"),tTool=tools[t.kind],done=t.done>=t.max;
-  const action=button(row,glyph[tTool]+"  "+labels[tTool],()=>chooseTool(tTool),done);
+  const action=button(row,glyph[tTool]+"  "+labels[tTool],()=>chooseTool(tTool),done||!allowed(tTool));
   action.classList.add("ko-task-action");if(tool===tTool)action.classList.add("ko-active");
   const detail=elem("div","","ko-task-detail");
   detail.append(elem("small",t.done+" / "+t.max+" "+(t.kind==="expand"||t.kind==="cede"?"cells":"actions")+" · "+(t.done>=t.max?"Complete":t.min>t.done?"Resolves automatically if ignored":"Optional")));
@@ -465,6 +468,8 @@ function render():void{
     const e=elem("section","","ko-opportunity");
     const h=elem("div","","ko-event-heading");h.append(elem("small","YOUR KINGDOM · "+(pack.states[o.state]?.name??"Lost kingdom")));button(h,eventsCollapsed?"Expand":"Collapse",()=>{eventsCollapsed=!eventsCollapsed;});e.append(h);
     if(!eventsCollapsed){e.append(elem("h2",o.title),elem("p",o.description));
+    if(s)e.append(elem("strong",nation(c,s.i).ap+" / 3 yearly actions remaining","ko-action-budget"));
+    if(d.flexibleActions)e.append(elem("small","Choose any available action. Each completed map operation spends one move; drawing waypoints does not."));
     for(const t of o.tasks)renderTask(e,t);
     if(!o.tasks.length)e.append(elem("small","No player action required."));
     if(d.regional&&pack.states[d.regional]?.i&&!pack.states[d.regional].removed){const neighbor=pack.states[d.regional];e.append(elem("h3","Regional opportunity"),elem("p","Envoys from "+neighbor.name+" seek improved relations."));button(e,d.regionalResolved?"Accord reached":"Broker an accord",()=>{const state=requireState();const relation=state.diplomacy?.[neighbor.i];if(relation==="Enemy")throw Error("The nations are now at war.");States.setRelation(state.i,neighbor.i,relation==="Friendly"?"Ally":"Friendly");d.regionalResolved=true;record(state.name+" reached a diplomatic accord with "+neighbor.name,[state.i,neighbor.i]);},!!d.regionalResolved);}
@@ -478,7 +483,7 @@ function render():void{
     const incident=d.incident;
     if(incident){const actor=pack.states[incident.actor],target=pack.states[incident.target],b=incident.burg===undefined?undefined:pack.burgs[incident.burg];region.append(elem("h2",incident.kind==="raid"?"Raid on your kingdom":"Civil unrest"));
       if(incident.resolved)region.append(elem("p",incident.resolved));else{
-        region.append(elem("p",incident.kind==="raid"?(actor?.name??"A rival")+" threatens your realm with "+(actor?.i&&!actor.removed?troopCount(actor):0)+" troops.":(b?.name??"A settlement")+" threatens to declare independence."));
+        region.append(elem("p",incident.kind==="raid"?(actor?.name??"A rival")+" threatens your realm with "+(actor?.i&&!actor.removed?landTroopCount(actor):0)+" land troops.":(b?.name??"A settlement")+" threatens to declare independence."));
         const defend=(watch:boolean)=>{const before=d.battles?.[0]?.event;resolveIncident(c,"fight",(message,ids)=>{record(message,ids);(d.yearActions??=[]).push(message);status=message;});redraw();if(watch)watchLatestBattle(before);};
         button(region,incident.kind==="raid"?"Defend (quick resolution)":"Allow secession",()=>defend(false));
         if(incident.kind==="raid")button(region,"Defend & watch battle",()=>defend(true),!actor?.i||!target?.i||!canFieldArmy(actor)||!canFieldArmy(target));
@@ -517,6 +522,7 @@ function render():void{
   }
   if(reportOpen&&d.report&&sideTab==="history"){const report=elem("section","","ko-report");report.append(elem("h2","Annual report · "+d.report.year));button(report,"Close",()=>{reportOpen=false;});report.append(elem("p",d.report.featured+" · "+d.report.states+" nations · "+d.report.burgs+" burgs · "+nfmt(d.report.people)+" people"));for(const entry of d.report.entries)report.append(elem("p",entry));workspace.content.append(report);}
   const bottom=elem("section","","ko-turn");
+  if(o&&s)bottom.append(elem("strong",nation(c,s.i).ap+" / 3 moves"));
   if(o)bottom.append(elem("small",(d.incident&&!d.incident.resolved?"Unresolved local event":canConclude(o)?"Ready to advance":"Unresolved world event will resolve automatically")+" · "+Math.max(0,livingStates().length-1)+" other nations simulating"));
   else bottom.append(elem("small","No featured nation this year"));
   button(bottom,"Advance turn",advance).classList.add("ko-primary");
@@ -569,7 +575,7 @@ function mount():void{
       if(!campaign||collapsed||busy||options.app.mode||tool==="inspect"||e.buttons){hideSiteCard();return;}
       const id=mapCell(e)??-1;if(id!==hoverCell){hoverCell=id;drawPreview();}
       if(id<0||!(tool==="found"||tool==="settle"||tool==="develop"||tool==="paint"||tool==="recruit")){hideSiteCard();return;}
-      try{const s=current(),cells=previewCells(id),t=taskFor(tool);showSiteCard(id,{tool,state:s?.i??0,valid:cells.length>0,minimumLand:s?Math.max(10,towns(s.i).length*8):10,setup:!!inSetup(),claim:tool==="paint"?cells:undefined,remaining:t?t.max-t.done:undefined,unit,count,regiment},e.clientX,e.clientY);}catch(error){hideSiteCard();console.warn("Site card failed",error);}
+      try{const s=current(),cells=previewCells(id),t=taskFor(tool);showSiteCard(id,{tool,state:s?.i??0,valid:cells.length>0,minimumLand:s?Math.max(10,towns(s.i).length*8):10,setup:!!inSetup(),claim:tool==="paint"?cells:undefined,remaining:t?t.max-t.done:undefined,unit,count,regiment,unitCost:recruitmentPrice(unit),affordable:s?affordableRecruitment(campaign,s).find(u=>u.name===unit)?.count??0:0},e.clientX,e.clientY);}catch(error){hideSiteCard();console.warn("Site card failed",error);}
     },true);
     document.addEventListener("pointerdown",()=>hideSiteCard(),true);
     document.addEventListener("pointercancel",hideSiteCard,true);
@@ -604,7 +610,9 @@ window.addEventListener("map:generated",()=>{
       if(!inSetup()){
         const d=director(campaign);const wasRuler=d.mode==="ruler";d.mode="ruler";d.ruler=wasRuler?d.ruler:campaign.active||d.opportunity?.state||livingStates()[0]?.i;
         if(!wasRuler||!d.opportunity||d.opportunity.state!==d.ruler)nextOpportunity();
-        else {campaign.active=d.ruler??0;inspected=campaign.active;reconcile();}
+        else {campaign.active=d.ruler??0;inspected=campaign.active;reconcile();
+          if(!d.flexibleActions&&d.opportunity){const n=nation(campaign,campaign.active);n.ap=Math.min(n.ap,Math.max(0,3-d.opportunity.tasks.filter(t=>t.done>0).length));const f=surveyWorld(campaign.active).find(v=>v.state.i===campaign!.active)?.facts;if(f){for(const t of rulerActions(f))if(!d.opportunity.tasks.some(old=>old.kind===t.kind))d.opportunity.tasks.push(t);}d.flexibleActions=true;}
+        }
       }
       status="Campaign restored.";
     }else{campaign=null;status="Loaded map does not match the campaign.";}

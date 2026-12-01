@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceClock, canPay, creditTurn, frontier, frontierBrush, nation, newCampaign, pay, price } from "./rules";
+import { advanceClock, canPay, creditTurn, frontier, frontierBrush, nation, newCampaign, pay, price, spendAction } from "./rules";
 describe("KingdomOS campaign rules", () => {
   it("drafts three distinct deterministic cards", () => {
     const a = newCampaign(0, "world"), b = newCampaign(0, "world");
@@ -29,3 +29,5 @@ describe("frontier brush",()=>{
   it("rejects remote, rival and water cells",()=>{expect(brush(2)).toEqual([]);expect(brush(3)).toEqual([]);expect(brush(4)).toEqual([]);});
   it("supports precise placement",()=>expect(brush(0,1)).toEqual([1]));
 });
+
+it("shares three yearly moves across any map action and preserves them in saves",()=>{const c=newCampaign(0,"shared");for(let i=0;i<3;i++)spendAction(c,1);expect(nation(c,1).ap).toBe(0);expect(()=>spendAction(c,1)).toThrow();const saved=JSON.parse(JSON.stringify(c));expect(nation(saved,1).ap).toBe(0);creditTurn(saved,1,0);expect(nation(saved,1).ap).toBe(3);});

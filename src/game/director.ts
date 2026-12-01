@@ -83,16 +83,15 @@ export function reconcileProgress(task:HistoricalTask,measured:number):void {
 }
 
 // Ruler campaigns retain the opportunity system, but never rotate control away from the player.
+export function rulerActions(f:Facts):HistoricalTask[]{
+  const kinds:TaskKind[]=["expand","settle","develop","recruit","market","trail","road"];
+  return kinds.map(kind=>task(kind,0,kind==="expand"?Math.max(3,Math.min(45,(f.expansion??3)*3)):3));
+}
 export function rulerOpportunity(c:Campaign,f:Facts,hasArmy:boolean):Opportunity{
-  const o=createOpportunity(c,f);
-  const forced:HistoricalTask[]=[];
-  if(f.frontier&&(f.land??0)<16)forced.push(task("expand",0,Math.max(1,Math.min(12,f.expansion??3))));
-  if(!hasArmy&&f.recruit)forced.push(task("recruit",0,1));
-  const tasks=[...forced,...o.tasks].filter((t,i,a)=>a.findIndex(x=>x.kind===t.kind)===i).slice(0,3);
-  if(tasks.length<3)for(const kind of ["trail","settle","develop","market","recruit"] as TaskKind[]){
-    if(tasks.length>=3)break;if(available(f,kind)&&!tasks.some(t=>t.kind===kind))tasks.push(task(kind,0,1));
-  }
-  return forced.length?{state:f.id,title:"Establish your realm",description:"Secure land, gather your first forces and develop a sustainable homeland.",tasks}: {...o,tasks};
+  const o=createOpportunity(c,f),actions=rulerActions(f);
+  const preferred:TaskKind[]=[...(!hasArmy&&f.recruit?["recruit" as const]:[]),...(f.frontier&&(f.land??0)<16?["expand" as const]:[]),...o.tasks.map(t=>t.kind)];
+  actions.sort((a,b)=>(preferred.includes(a.kind)?preferred.indexOf(a.kind):99)-(preferred.includes(b.kind)?preferred.indexOf(b.kind):99));
+  return {...o,title:!hasArmy&&f.recruit?"Establish your defences":o.title,description:(!hasArmy&&f.recruit?"Raise a force to protect your realm. ":o.description+" ")+"Choose any three yearly actions; historical opportunities are recommendations.",tasks:actions};
 }
 
 /** Older saves did not distinguish guided actions from native edits. Preserve their existing credit for the current year. */

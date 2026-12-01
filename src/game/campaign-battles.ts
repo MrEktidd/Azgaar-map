@@ -20,6 +20,7 @@ export function landForces(s:State):Regiment[]{
   return (s.military??[]).filter(r=>!r.n&&Object.entries(r.u).some(([name,p])=>units.has(name)&&Military.getTroops(p)>0));
 }
 export function canFieldArmy(s:State):boolean{return landForces(s).length>0;}
+export function landTroopCount(s:State):number{return landForces(s).reduce((sum,r)=>sum+Object.values(troops(r,r.x,r.y).troops).reduce((n,count)=>n+count,0),0);}
 function troops(r:Regiment,x:number,y:number):BattleRegiment{
   const units=new Set(options.map.military.units.filter(u=>u.type!=="naval"&&u.type!=="aviation").map(u=>u.name));
   return {state:r.state,i:r.i,name:r.name,icon:r.icon??"",troops:Object.fromEntries(Object.entries(r.u).filter(([name,p])=>units.has(name)&&Military.getTroops(p)>0).map(([name,p])=>[name,Military.getTroops(p)])),upkeep:Military.getBattleUpkeep(r.state),stability:Stability.get(r.state)?.stability??.5,distance:Math.round(Math.hypot(x-r.bx,y-r.by)*options.map.units.distance.scale)};

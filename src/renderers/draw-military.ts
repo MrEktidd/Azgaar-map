@@ -63,6 +63,21 @@ export function regimentContent(regiment: Regiment): string {
   );
 }
 
+// Optional host-game display stacking; actual regiment coordinates never change.
+let campaignStacking=false;
+export function setCampaignRegimentStacking(enabled:boolean):void{
+  campaignStacking=enabled;stackCampaignRegiments();
+}
+function stackCampaignRegiments():void{
+  const slots=new Map<string,number>();
+  for(const state of pack.states??[])for(const reg of state.military??[]){
+    const el=document.getElementById(`regiment${state.i}-${reg.i}`);if(!el)continue;
+    if(!campaignStacking||reg.hidden||state.removed){el.style.removeProperty("translate");delete el.dataset.stack;continue;}
+    const key=reg.x+":"+reg.y,slot=slots.get(key)??0;slots.set(key,slot+1);
+    el.style.setProperty("translate",`0 ${slot*styles.military.options.boxSize*(styles.military.options.showNames?4:2.6)/100}em`);
+    el.dataset.stack=String(slot);
+  }
+}
 export const drawMilitary = (): void => {
   log.time("drawMilitary");
 
@@ -73,6 +88,7 @@ export const drawMilitary = (): void => {
     if (visible.length) markup.push(armyMarkup(state.i, visible));
   }
   ensureEl("military").innerHTML = markup.join("");
+  if(campaignStacking)stackCampaignRegiments();
 
   log.timeEnd("drawMilitary");
 };
@@ -85,6 +101,7 @@ export const drawRegiment = (reg: Regiment, stateId: number): void => {
   const army = findEl(`army${stateId}`);
   if (army) army.insertAdjacentHTML("beforeend", regimentMarkup(reg, stateId));
   else ensureEl("military").insertAdjacentHTML("beforeend", armyMarkup(stateId, [reg]));
+  if(campaignStacking)stackCampaignRegiments();
 };
 
 function armyMarkup(stateId: number, regiments: Regiment[]): string {
