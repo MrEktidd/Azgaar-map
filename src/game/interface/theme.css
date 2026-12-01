@@ -54,3 +54,5 @@ body.empires-layout #options{max-height:calc(100dvh - var(--empires-header-heigh
 
 /* Native editor windows stay above game panels, within the reserved map workspace. */
 body.empires-layout .ko-shell{z-index:90}
+
+.ko-shell .ko-nation-heading{display:flex;align-items:center;gap:.3em;text-align:left;font-weight:bold;width:100%;margin:0!important;padding:.25em!important;background:transparent;border:0}.ko-shell .ko-nation-heading:hover,.ko-shell .ko-nation-heading:focus-visible{background:var(--bg-lighter)}.ko-nation-heading .ko-swatch{flex:none;width:1em;height:1em;margin-right:.3em}.ko-known-nations{max-height:30vh;overflow:auto}.ko-known-nation:hover{background:var(--bg-lighter)}

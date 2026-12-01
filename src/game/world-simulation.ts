@@ -12,7 +12,8 @@ import { Cultures } from "@/model/society/cultures-generator";
 import { Development } from "@/model/society/development-generator";
 import { creditTurn, frontier, frontierBrush, pathBetween, nation, random, type Campaign, type TurnBaseline, type TaskKind } from "./rules";
 import type { Facts } from "./director";
-import { knownRadius, regionDistances, raidChance } from "./regional-rules";
+import { canFieldArmy, fightCampaignBattle } from "./campaign-battles";
+import { knownRadius, regionDistances } from "./regional-rules";
 import type { LocalIncident } from "./rules";
 
 export const livingStates=()=>pack.states.filter(s=>s.i&&!s.removed);
@@ -184,14 +185,15 @@ export function simulateYear(c:Campaign,featured:number,log:Log):void{
     try{
       if(enemies.length&&roll<.17){
         const enemy=pick(c,enemies), ours=Military.getPower(s.i), theirs=Military.getPower(enemy.i);
-        if(ours>0){
+        if(canFieldArmy(s)){
           if(ours>theirs*3&&enemy.cells&&enemy.cells<=4&&random(c)<.22){
             States.merge(s.i,[enemy.i]);log(s.name+" annexed "+enemy.name,[s.i,enemy.i]);continue;
           }
           const cell=pick(c,Array.from(pack.cells.i).filter(i=>landOwner(i)===enemy.i&&cedeTo(enemy,i)===s.i));
           if(cell!==undefined){
-            if(random(c)<ours/(ours+theirs*1.2+.01)){applyLosses(s,.06);applyLosses(enemy,.18);States.setCells(s.i,[cell]);log(s.name+" won a frontier battle against "+enemy.name,[s.i,enemy.i]);}
-            else{applyLosses(s,.15);applyLosses(enemy,.05);log(s.name+" was repelled by "+enemy.name,[s.i,enemy.i]);}
+            const result=fightCampaignBattle(c,s,enemy,cell);
+            if(result.winner===s.i){States.setCells(s.i,[cell]);log(result.message+" "+s.name+" captured a frontier cell.",[s.i,enemy.i]);}
+            else log(result.message,[s.i,enemy.i]);
             continue;
           }
         }
@@ -287,21 +289,20 @@ export function localIncident(c:Campaign,player:number):LocalIncident|undefined{
   if(rebels.length&&c.turn>3&&random(c)<Math.max(.015,(.55-stability)*.30)){
     return {kind:"rebellion",actor:player,target:player,burg:pick(c,rebels).i};
   }
-  const hostile=[...known].map(id=>pack.states[id]).filter(s=>["Rival","Enemy"].includes(state.diplomacy?.[s.i]??"Neutral")&&troopCount(s)>0);
+  const hostile=[...known].map(id=>pack.states[id]).filter(s=>["Rival","Enemy"].includes(state.diplomacy?.[s.i]??"Neutral")&&canFieldArmy(s));
   if(hostile.length&&c.turn>=2&&random(c)<(c.turn===2?.75:.30))return {kind:"raid",actor:pick(c,hostile).i,target:player};
 }
 export function skirmish(c:Campaign,attackerId:number,defenderId:number,log:Log):string{
   const attacker=pack.states[attackerId],defender=pack.states[defenderId];
   if(!attacker?.i||attacker.removed||!defender?.i||defender.removed||attackerId===defenderId)throw Error("A combatant no longer exists.");
-  const power=Military.getPower(attackerId),opposition=Military.getPower(defenderId);
-  if(power<=0)throw Error("The attacker needs a fighting force.");
-  States.setRelation(attackerId,defenderId,"Enemy");
-  const won=random(c)<raidChance(power,opposition);
-  applyLosses(attacker,won?.06:.20);applyLosses(defender,won?.20:.06);
-  const winner=won?attacker:defender,loser=won?defender:attacker;
-  const from=nation(c,loser.i),loot=Math.max(0,Math.min(25,Math.floor(from.gold)));
-  from.gold-=loot;nation(c,winner.i).gold+=loot;
-  const message=winner.name+" defeated "+loser.name+" in a skirmish"+(loot?" and took "+loot+" G":"")+".";
+  const result=fightCampaignBattle(c,attacker,defender);
+  let message=result.message;
+  if(result.winner!==null){
+    const loser=result.winner===attackerId?defenderId:attackerId;
+    const from=nation(c,loser),loot=Math.max(0,Math.min(25,Math.floor(from.gold)));
+    from.gold-=loot;nation(c,result.winner).gold+=loot;
+    if(loot)message+=" "+pack.states[result.winner].name+" took "+loot+" G.";
+  }
   log(message,[attackerId,defenderId]);return message;
 }
 export function resolveIncident(c:Campaign,choice:"fight"|"pay"|"ignore",log:Log):void{
@@ -313,7 +314,7 @@ export function resolveIncident(c:Campaign,choice:"fight"|"pay"|"ignore",log:Log
       const n=nation(c,target.i);if(n.gold<25)throw Error("You need 25 G to pay tribute.");
       n.gold-=25;nation(c,actor.i).gold+=25;event.resolved=target.name+" paid tribute to "+actor.name+" and avoided battle.";log(event.resolved,[target.i,actor.i]);return;
     }
-    if(Military.getPower(actor.i)<=0){event.resolved="The raiders disbanded before attacking.";return;}
+    if(!canFieldArmy(actor)){event.resolved="The raiders disbanded before attacking.";return;}
     event.resolved=skirmish(c,actor.i,target.i,log);
   }else{
     const b=event.burg===undefined?undefined:pack.burgs[event.burg];

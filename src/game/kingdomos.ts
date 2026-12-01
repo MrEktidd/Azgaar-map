@@ -22,6 +22,9 @@ import { canConclude, createOpportunity, director, pendingTask, progressTask, re
 import { applyLosses, capitalOf, canFound, cedeTo, claimPreview, foundNative, isLand, isMarket, landOwner, livingStates, recruitNative, recruitmentOptions, rerunEconomy, secedeNative, simulateYear, surveyWorld, towns, settlementSite, snapshot, measuredProgress, roadAt, investRoad, knownRegion, spawnLocalRival, troopCount, localIncident, resolveIncident, skirmish } from "./world-simulation";
 import { createWorkspace, mountWorkspace, gameRequested, GAME_NAME, gameRelease, syncHeader } from "./interface/workspace";
 import { nextDevelopment } from "./development-rules";
+import { BattleScreen } from "@/controllers/political/battle/battle-screen";
+import { canFieldArmy } from "./campaign-battles";
+import { highlightNation, clearNationHighlight } from "./interface/nation-highlight";
 import { showSiteCard, hideSiteCard, siteCardVisible } from "./interface/site-card";
 import "./interface/theme.css";
 
@@ -267,7 +270,7 @@ function syncNativeChrome():void{
   transform?.previousElementSibling?.classList.toggle("ko-hide-native",restricted);
 }
 function saveCampaign(): void {
-  reconcile();
+  reconcile();clearNationHighlight();
   document.getElementById("ko-preview")?.remove();
   if(hoverCell<0||!campaign||collapsed||!(tool==="found"||tool==="settle"||tool==="develop"))hideSiteCard(); document.getElementById("ko-selection")?.remove();
   const data: SaveFile = { format: "kingdomos-campaign", world: Save.prepareMapData(), campaign: requireGame() };
@@ -350,8 +353,21 @@ function renderIntel(p:HTMLElement,s:State):void{
   for(const g of goods)p.append(elem("small",g.name+" · Made "+nfmt((out[g.i]||0)/(g.value||1))+" · In "+nfmt(trade.importedUnits[g.i]||0)+" · Out "+nfmt(trade.exportedUnits[g.i]||0)));
   p.append(elem("small","Regiments: "+(s.military?.length??0)+" · Land/sea power "+nfmt(Military.getPower(s.i))));
 }
+function watchLatestBattle(before:number|undefined):void{
+  const latest=director(requireGame()).battles?.[0];
+  if(!latest||latest.event===before){status+=" No tactical replay was created.";return;}
+  clearNationHighlight();chooseTool("inspect");BattleScreen.watch(latest.event);
+}
+function nationHeading(state:State):HTMLElement{
+  const name=elem("button","","ko-nation-heading");name.type="button";name.title="Highlight "+state.name;
+  const color=elem("span","","ko-swatch");color.style.background=state.color??"#888";color.setAttribute("aria-hidden","true");
+  name.append(color,document.createTextNode(state.name));
+  name.onpointerenter=()=>highlightNation(state.i);name.onpointerleave=clearNationHighlight;
+  name.onfocus=()=>highlightNation(state.i);name.onblur=clearNationHighlight;
+  name.onclick=()=>safe(()=>focus(state,true));return name;
+}
 function render():void{
-  if(!panel)return;hideSiteCard();syncNativeChrome();reconcile();panel.replaceChildren();
+  if(!panel)return;clearNationHighlight();hideSiteCard();syncNativeChrome();reconcile();panel.replaceChildren();
   const workspace=createWorkspace(panel);
   const header=elem("header","","ko-top");header.append(elem("strong",GAME_NAME),elem("small",gameRelease()));
   if(campaign){
@@ -434,14 +450,33 @@ function render():void{
     if(incident){const actor=pack.states[incident.actor],target=pack.states[incident.target],b=incident.burg===undefined?undefined:pack.burgs[incident.burg];region.append(elem("h2",incident.kind==="raid"?"Raid on your kingdom":"Civil unrest"));
       if(incident.resolved)region.append(elem("p",incident.resolved));else{
         region.append(elem("p",incident.kind==="raid"?(actor?.name??"A rival")+" threatens your realm with "+(actor?.i&&!actor.removed?troopCount(actor):0)+" troops.":(b?.name??"A settlement")+" threatens to declare independence."));
-        button(region,incident.kind==="raid"?"Defend against raid":"Allow secession",()=>{resolveIncident(c,"fight",(message,ids)=>{record(message,ids);(d.yearActions??=[]).push(message);status=message;});redraw();});
+        const defend=(watch:boolean)=>{const before=d.battles?.[0]?.event;resolveIncident(c,"fight",(message,ids)=>{record(message,ids);(d.yearActions??=[]).push(message);status=message;});redraw();if(watch)watchLatestBattle(before);};
+        button(region,incident.kind==="raid"?"Defend (quick resolution)":"Allow secession",()=>defend(false));
+        if(incident.kind==="raid")button(region,"Defend & watch battle",()=>defend(true),!actor?.i||!target?.i||!canFieldArmy(actor)||!canFieldArmy(target));
         button(region,incident.kind==="raid"?"Pay tribute (25 G)":"Negotiate (40 G)",()=>{resolveIncident(c,"pay",(message,ids)=>{record(message,ids);(d.yearActions??=[]).push(message);status=message;});redraw();},!target?.i||nation(c,target.i).gold<(incident.kind==="raid"?25:40));
         region.append(elem("small","If ignored, the raid or rebellion resolves when the year advances."));
       }
     }
-    if(s&&known){const rivals=[...known.nations].map(id=>pack.states[id]).filter(st=>["Rival","Enemy"].includes(s.diplomacy?.[st.i]??"Neutral"));
-      for(const rival of rivals.slice(0,4)){const row=elem("div","","ko-task");row.append(elem("strong",rival.name),elem("small",troopCount(rival)+" troops · "+(s.diplomacy?.[rival.i]??"Neutral")));
-        button(row,"Focus",()=>focus(rival,true));button(row,"Launch skirmish",()=>{if(d.raidUsed)throw Error("Already launched a skirmish this year.");if(!knownRegion(s.i).nations.has(rival.i))throw Error("Rival is no longer in range.");status=skirmish(c,s.i,rival.i,record);(d.yearActions??=[]).push(status);d.raidUsed=true;redraw();},!!d.raidUsed||Military.getPower(s.i)<=0);region.append(row);}
+    if(s&&known){
+      const neighbors=[...known.nations].map(id=>pack.states[id]).sort((a,b)=>Number(["Rival","Enemy"].includes(s.diplomacy?.[b.i]??"Neutral"))-Number(["Rival","Enemy"].includes(s.diplomacy?.[a.i]??"Neutral"))||a.name.localeCompare(b.name));
+      const list=elem("div","","ko-known-nations");
+      for(const rival of neighbors){
+        const relation=s.diplomacy?.[rival.i]??"Neutral",hostile=["Rival","Enemy"].includes(relation);
+        const row=elem("div","","ko-task ko-known-nation");row.dataset.state=String(rival.i);
+        row.append(nationHeading(rival),elem("small",troopCount(rival)+" troops · "+relation));
+        row.onpointerenter=()=>highlightNation(rival.i);row.onpointerleave=clearNationHighlight;
+        button(row,"Focus",()=>focus(rival,true));
+        if(hostile){
+          const launch=(watch:boolean)=>{if(d.raidUsed)throw Error("Already launched a skirmish this year.");if(!knownRegion(s.i).nations.has(rival.i))throw Error("Rival is no longer in range.");if(!["Rival","Enemy"].includes(s.diplomacy?.[rival.i]??"Neutral"))throw Error("This nation is no longer hostile.");const before=d.battles?.[0]?.event;status=skirmish(c,s.i,rival.i,record);(d.yearActions??=[]).push(status);d.raidUsed=true;redraw();if(watch)watchLatestBattle(before);};
+          button(row,"Launch skirmish",()=>launch(false),!!d.raidUsed||!canFieldArmy(s));
+          button(row,"Launch & watch",()=>launch(true),!!d.raidUsed||!canFieldArmy(s)||!canFieldArmy(rival));
+        }
+        list.append(row);
+      }
+      if(!neighbors.length)list.append(elem("small","No other known nations yet."));
+      region.append(list);
+      const battles=(d.battles??[]).filter(b=>(b.attacker===s.i||b.defender===s.i||known.nations.has(b.attacker)||known.nations.has(b.defender))&&Events.get(b.event)?.type==="battle").slice(0,8);
+      if(battles.length){region.append(elem("h3","Recent battles"));for(const b of battles){const row=elem("div","","ko-task");row.append(elem("small","Year "+b.year+" · "+b.message));button(row,"Watch battle",()=>{chooseTool("inspect");BattleScreen.watch(b.event);});region.append(row);}}
     }
     if(d.localNews?.length){region.append(elem("h3","Recent news"));for(const line of d.localNews)region.append(elem("p",line));}
     if(!known)region.append(elem("p","Choose a surviving nation in the Nation tab."));
